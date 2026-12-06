@@ -11,9 +11,9 @@
  */
 window.RESAKON_CONFIG = {
   urls: {
-    canciones: '',  // pestaña "Canciones"
-    recursos: '',   // pestaña "Recursos"
-    eventos: ''     // pestaña "Ensayos"
+    canciones: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=247991176&single=true&output=csv',  // pestaña "Canciones"
+    recursos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1367873240&single=true&output=csv',   // pestaña "Recursos"
+    eventos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1654411282&single=true&output=csv'     // pestaña "Ensayos"
   },
 
   // Miembros de la banda: al abrir la app por primera vez cada uno elige quién es
