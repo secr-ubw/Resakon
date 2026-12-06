@@ -207,7 +207,7 @@
 
   async function cargar(manual) {
     if (!urlsOK()) {
-      S.data = normalizar(DEF);
+      S.raw = DEF; S.data = normalizar(DEF);
       S.origen = 'ejemplo';
       if (manual) toast('Usando datos de ejemplo (falta configurar Google Sheets)');
       render(); programarAvisos();
@@ -215,25 +215,244 @@
     }
     S.cargando = true; render();
     try {
-      const [canciones, recursos, eventos] = await Promise.all([
-        bajarCSV(CFG.urls.canciones), bajarCSV(CFG.urls.recursos), bajarCSV(CFG.urls.eventos)
+      const [canciones, recursos, eventos, respuestas] = await Promise.all([
+        bajarCSV(CFG.urls.canciones), bajarCSV(CFG.urls.recursos), bajarCSV(CFG.urls.eventos),
+        CFG.urls.respuestas ? bajarCSV(CFG.urls.respuestas).catch(() => null) : Promise.resolve([])
       ]);
-      const raw = { canciones, recursos, eventos };
+      const raw = { canciones, recursos, eventos, respuestas: respuestas || (store.get('cache', null)?.raw?.respuestas) || [] };
+      // Google tarda unos minutos en publicar los cambios: justo después de editar
+      // desde la app se mantiene la copia local del calendario.
+      const previa = store.get('cache', null);
+      if (previa && Date.now() < store.get('bloqueoEventos', 0)) raw.eventos = previa.raw.eventos;
+      S.raw = raw;
       S.data = normalizar(raw);
       S.origen = 'sheets';
+      procesarRespuestas();
       S.actualizado = Date.now();
       store.set('cache', { raw, t: S.actualizado });
       if (manual) toast('Actualizado');
     } catch (err) {
       const c = store.get('cache', null);
-      if (c) { S.data = normalizar(c.raw); S.actualizado = c.t; S.origen = 'cache'; }
-      else { S.data = normalizar(DEF); S.origen = 'ejemplo'; }
+      if (c) { S.raw = c.raw; S.data = normalizar(c.raw); S.actualizado = c.t; S.origen = 'cache'; }
+      else { S.raw = DEF; S.data = normalizar(DEF); S.origen = 'ejemplo'; }
+      procesarRespuestas();
       toast('Sin conexión: mostrando la última copia guardada');
       console.warn('Error cargando datos', err);
     } finally {
       S.cargando = false;
       render(); programarAvisos();
     }
+  }
+
+  /* ---------------- Asistencia y equipo (formulario de Google) ---------------- */
+  // CFG.formulario = enlace "prerrellenado" del formulario, con cada campo relleno con su propio nombre
+  function formCfg() {
+    if (!CFG.formulario) return null;
+    try {
+      const url = new URL(CFG.formulario);
+      const m = url.pathname.match(/\/forms\/d\/e\/([^/]+)\//);
+      if (!m) return null;
+      const campos = {};
+      url.searchParams.forEach((v, k) => { if (k.startsWith('entry.')) campos[norm(v)] = k; });
+      if (!campos.nombre || !campos.tipo) return null;
+      return { accion: `https://docs.google.com/forms/d/e/${m[1]}/formResponse`, campos };
+    } catch { return null; }
+  }
+  const respuestasOK = () => !!formCfg();
+  const claveEv = (e) => `${e.fecha} ${e.inicio || ''}`.trim();
+
+  function parseMarca(s) {
+    const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0)).getTime();
+    const t = Date.parse(s); return isNaN(t) ? 0 : t;
+  }
+
+  function procesarRespuestas() {
+    const filas = ((S.raw && S.raw.respuestas) || []).map(r => ({
+      t: parseMarca(r.marca_temporal || r.timestamp || r.marca_de_tiempo),
+      nombre: String(r.nombre || '').trim(), tipo: norm(r.tipo), ensayo: String(r.ensayo || '').trim(),
+      respuesta: norm(r.respuesta), detalle: String(r.detalle || '')
+    }));
+    const locales = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
+    const asis = {}, equipo = {};
+    for (const r of [...filas, ...locales].sort((a, b) => a.t - b.t)) {
+      if (!r.nombre) continue;
+      if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
+    }
+    S.asis = asis;
+    S.equipo = { ...(DEF.equipo || {}), ...equipo };
+  }
+
+  async function enviarRespuesta(datos) {
+    const f = formCfg();
+    if (!f) throw new Error('Falta configurar el formulario');
+    if (!S.perfil.nombre) throw new Error('Elige quién eres en la pestaña Yo');
+    const todo = { nombre: S.perfil.nombre, ensayo: '', respuesta: '', detalle: '', ...datos };
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(todo)) if (f.campos[k]) body.append(f.campos[k], v);
+    const opts = { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() };
+    if (!isNative) opts.mode = 'no-cors';
+    const res = await fetch(f.accion, opts);
+    if (isNative && res.status >= 400) throw new Error('Google respondió ' + res.status);
+    const loc = store.get('misRespuestas', []);
+    loc.push({ ...todo, t: Date.now() });
+    store.set('misRespuestas', loc.slice(-150));
+    procesarRespuestas();
+  }
+
+  const ESTADOS = {
+    si:    { label: 'Voy',        chip: 'ok',   icon: '✓' },
+    tarde: { label: 'Llego tarde', chip: 'warn', icon: '⏱' },
+    no:    { label: 'No puedo',   chip: 'bad',  icon: '✕' }
+  };
+  const resumenAsis = (e) => {
+    const r = (S.asis || {})[claveEv(e)] || {};
+    const total = (CFG.miembros || []).length;
+    const van = (CFG.miembros || []).filter(m => r[m.nombre] && r[m.nombre].respuesta !== 'no').length;
+    return { van, total, respondido: Object.keys(r).length };
+  };
+
+  function bloqueAsistencia(e) {
+    if (!respuestasOK()) return '';
+    const r = (S.asis || {})[claveEv(e)] || {};
+    const mia = r[S.perfil.nombre];
+    const pasado = e.fecha < isoDay(new Date());
+    const { van, total } = resumenAsis(e);
+    const filas = (CFG.miembros || []).map(m => {
+      const x = r[m.nombre]; const st = x && ESTADOS[x.respuesta];
+      return `<div class="att"><span><b>${esc(m.apodo || m.nombre)}</b><small>${esc(m.rol || '')}</small></span>
+        <span class="att-r">${st ? `<span class="chip ${st.chip}">${st.icon} ${st.label}</span>` : '<span class="chip">Sin responder</span>'}
+        ${x && x.detalle ? `<small>${esc(x.detalle)}</small>` : ''}</span></div>`;
+    }).join('');
+    return `
+      ${!pasado && S.perfil.nombre ? `<div class="section-label"><span>¿Vienes, ${esc(apodoDe(S.perfil.nombre))}?</span></div>
+      <div class="rsvp">${Object.entries(ESTADOS).map(([k, v]) => `<button class="${mia && mia.respuesta === k ? 'on ' + v.chip : ''}" data-rsvp="${k}">${v.icon} ${v.label}</button>`).join('')}</div>
+      <input id="rsvp-nota" class="inp" style="margin-top:8px" placeholder="Comentario opcional (p. ej. llego a las 19:00)" value="${esc(mia ? mia.detalle : '')}">` : ''}
+      <div class="section-label"><span>Asistencia</span><small>${van} de ${total} confirmados</small></div>
+      <div class="att-list">${filas}</div>`;
+  }
+
+  const CAMPOS_EQUIPO = [
+    ['instrumento', 'Instrumento', 'Ej.: Fender Precision, 4 cuerdas'],
+    ['ampli', 'Amplificador', 'Ej.: Ampeg BA-115'],
+    ['efectos', 'Pedales y efectos', 'Ej.: compresor → EQ'],
+    ['otros', 'Otros (cables, afinador, baquetas, micro…)', ''],
+    ['falta', 'Me falta o necesito', 'Ej.: un cable jack largo']
+  ];
+
+  function vistaEquipo() {
+    const yo = S.perfil.nombre;
+    const tarjetas = (CFG.miembros || []).map(m => {
+      const eq = (S.equipo || {})[m.nombre];
+      const filas = eq ? CAMPOS_EQUIPO.filter(([k]) => eq[k]).map(([k, l]) => `<div class="eq-row ${k === 'falta' ? 'falta' : ''}"><small>${esc(l.split(' (')[0])}</small><span>${esc(eq[k])}</span></div>`).join('') : '';
+      return `<div class="eq-card ${m.nombre === yo ? 'mine' : ''}">
+        <div class="eq-head"><b>${esc(m.apodo || m.nombre)}</b><small>${esc(m.rol || '')}</small></div>
+        ${filas || '<p class="hint" style="margin:6px 0 0">Todavía no ha puesto su equipo.</p>'}
+      </div>`;
+    }).join('');
+    const faltan = (CFG.miembros || []).map(m => (S.equipo || {})[m.nombre]).filter(eq => eq && eq.falta);
+    return `
+      <header class="top"><h1 class="h-title">Equipo</h1>${respuestasOK() && yo ? '<button class="btn add" data-act="editar-equipo">Editar el mío</button>' : ''}</header>
+      ${faltan.length ? `<div class="notes" style="margin-bottom:14px"><b>Falta o se necesita:</b>\n${(CFG.miembros || []).filter(m => (S.equipo || {})[m.nombre]?.falta).map(m => `· ${esc(m.apodo || m.nombre)}: ${esc(S.equipo[m.nombre].falta)}`).join('\n')}</div>` : ''}
+      ${!respuestasOK() ? '<p class="hint" style="margin-top:0">Para que cada uno pueda poner su equipo falta conectar el formulario de la banda (ver LEEME).</p>' : ''}
+      <div class="eq-list">${tarjetas}</div>`;
+  }
+
+  function formularioEquipo() {
+    const eq = (S.equipo || {})[S.perfil.nombre] || {};
+    return `<div class="panel-inner">
+      <button class="back" data-act="close">${svg('back')} Cancelar</button>
+      <div class="detail-head"><div class="num">${esc(apodoDe(S.perfil.nombre))}</div><h1>Mi equipo</h1></div>
+      <form class="form" onsubmit="return false">
+        ${CAMPOS_EQUIPO.map(([k, l, ph]) => `<label>${esc(l)}<textarea id="eq-${k}" rows="2" placeholder="${esc(ph)}">${esc(eq[k] || '')}</textarea></label>`).join('')}
+        <button class="btn" data-act="guardar-equipo">${S.guardando ? 'Guardando…' : 'Guardar'}</button>
+      </form>
+      <p class="hint">Lo verá toda la banda en la pestaña Equipo (a los demás les llega en unos minutos).</p>
+    </div>`;
+  }
+
+  /* ---------------- Edición del calendario ---------------- */
+  const puedeEditar = () => !!(CFG.urls && CFG.urls.editar);
+  const editor = () => puedeEditar() && !!S.pin;
+
+  async function llamarScript(datos) {
+    const res = await fetch(CFG.urls.editar, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...datos, pin: datos.pin ?? S.pin })
+    });
+    const txt = await res.text();
+    let j; try { j = JSON.parse(txt); } catch { throw new Error('El script no responde bien (¿está implementado para «Cualquier usuario»?)'); }
+    if (!j.ok) throw new Error(j.error || 'Error desconocido');
+    return j;
+  }
+
+  const aDMY = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
+  const filaRaw = (ev) => ({ fecha: aDMY(ev.fecha), inicio: ev.inicio, fin: ev.fin, tipo: ev.tipo, lugar: ev.lugar, canciones: ev.canciones, notas: ev.notas });
+
+  // Aplica el cambio en la copia local para verlo al momento
+  function aplicarLocal(accion, ev, orig) {
+    const raw = { ...(S.raw || DEF) };
+    let evs = [...(raw.eventos || [])];
+    const idx = orig ? evs.findIndex(r => parseFecha(r.fecha) === orig.fecha && parseHora(r.inicio || r.hora || r.hora_inicio) === (orig.inicio || '')) : -1;
+    if (accion === 'crear') evs.push(filaRaw(ev));
+    else if (accion === 'editar' && idx >= 0) evs[idx] = filaRaw(ev);
+    else if (accion === 'borrar' && idx >= 0) evs.splice(idx, 1);
+    raw.eventos = evs;
+    S.raw = raw; S.data = normalizar(raw);
+    store.set('cache', { raw, t: Date.now() });
+    store.set('bloqueoEventos', Date.now() + 6 * 60000);
+  }
+
+  async function guardarEvento(accion, ev, orig) {
+    if (S.guardando) return;
+    S.guardando = true; renderPanel();
+    try {
+      await llamarScript({ accion, evento: ev, original: orig });
+      aplicarLocal(accion, ev, orig);
+      S.pila = []; S.confirmarBorrar = false;
+      if (accion === 'borrar') S.detalle = null;
+      else {
+        const nuevo = S.data.eventos.find(e => e.fecha === ev.fecha && e.inicio === (ev.inicio || ''));
+        S.detalle = nuevo ? { tipo: 'evento', id: nuevo.id } : null;
+      }
+      S.view = 'calendario'; S.diaSel = null;
+      const [y, m] = ev.fecha.split('-').map(Number); S.mes = new Date(y, m - 1, 1);
+      toast(accion === 'crear' ? 'Ensayo añadido' : accion === 'editar' ? 'Cambios guardados' : 'Ensayo borrado');
+      programarAvisos();
+    } catch (err) {
+      toast('No se pudo guardar: ' + err.message);
+    } finally {
+      S.guardando = false; render();
+    }
+  }
+
+  function leerFormulario() {
+    const v = (id) => (document.getElementById(id)?.value || '').trim();
+    const canciones = [...document.querySelectorAll('#f-canciones input:checked')].map(i => i.value);
+    return { fecha: v('f-fecha'), inicio: v('f-inicio'), fin: v('f-fin'), tipo: v('f-tipo') || 'Ensayo', lugar: v('f-lugar'), canciones: canciones.join('; '), notas: v('f-notas') };
+  }
+
+  function detalleFormulario(det) {
+    const e = det.id ? evento(det.id) : null;
+    const base = e || { fecha: det.fecha || isoDay(new Date()), inicio: '18:00', fin: '20:00', tipoLabel: 'Ensayo', lugar: (S.data.eventos.filter(x => x.tipo !== 'concierto').slice(-1)[0] || {}).lugar || '', canciones: [], notas: '' };
+    const sel = new Set(base.canciones);
+    return `<div class="panel-inner">
+      <button class="back" data-act="close">${svg('back')} Cancelar</button>
+      <div class="detail-head"><div class="num">${e ? 'Editar' : 'Nuevo'}</div><h1>${e ? esc(base.tipoLabel) : 'Ensayo'}</h1></div>
+      <form class="form" onsubmit="return false">
+        <label>Fecha<input id="f-fecha" type="date" value="${esc(base.fecha)}" required></label>
+        <div class="two"><label>Empieza<input id="f-inicio" type="time" value="${esc(base.inicio)}"></label>
+          <label>Termina<input id="f-fin" type="time" value="${esc(base.fin || '')}"></label></div>
+        <label>Tipo<select id="f-tipo">${['Ensayo', 'Concierto'].map(t => `<option ${norm(base.tipoLabel) === norm(t) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Lugar<input id="f-lugar" type="text" value="${esc(base.lugar)}" placeholder="Local de ensayo"></label>
+        <div class="lbl">Canciones a preparar <button type="button" class="mini" data-act="todas">Todas</button><button type="button" class="mini" data-act="ninguna">Ninguna</button></div>
+        <div id="f-canciones" class="checks">${S.data.canciones.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.titulo)}" ${sel.has(c.id) ? 'checked' : ''}><span>${c.orden}. ${esc(c.titulo)}</span></label>`).join('')}</div>
+        <label>Notas<textarea id="f-notas" rows="3" placeholder="Traed afinadores…">${esc(base.notas)}</textarea></label>
+        <button class="btn" data-act="guardar-ev">${S.guardando ? 'Guardando…' : 'Guardar'}</button>
+      </form>
+    </div>`;
   }
 
   /* ---------------- Avisos (notificaciones locales) ---------------- */
@@ -287,6 +506,8 @@
     tema: store.get('tema', 'auto'),          // 'claro' | 'noche' | 'auto'
     velo: store.get('velo', 0.75),            // cuánto se tapa el fondo (0 = foto entera, 1 = nada)
     hayFondo: !!store.get('fondo', null),
+    pin: store.get('pin', ''),                // PIN de edición (solo en el móvil de quien edita)
+    raw: null, guardando: false, confirmarBorrar: false,
     origen: 'ejemplo', actualizado: null, cargando: false
   };
   const guardarPerfil = () => store.set('perfil', S.perfil);
@@ -319,7 +540,7 @@
           <span class="count">${esc(cuentaAtras(prox))}</span>
           <div class="kicker">Próximo ${gig ? 'concierto' : esc(prox.tipoLabel.toLowerCase())}</div>
           <div class="when">${esc(cap1(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })))}</div>
-          <div class="meta">${prox.inicio ? esc(prox.inicio) + (prox.fin ? '–' + esc(prox.fin) : '') : ''}${prox.lugar ? ' · ' + esc(prox.lugar) : ''}${prox.canciones.length ? ` · ${prox.canciones.length} canciones` : ''}</div>
+          <div class="meta">${prox.inicio ? esc(prox.inicio) + (prox.fin ? '–' + esc(prox.fin) : '') : ''}${prox.lugar ? ' · ' + esc(prox.lugar) : ''}${prox.canciones.length ? ` · ${prox.canciones.length} canciones` : ''}${respuestasOK() ? ` · ✓ ${resumenAsis(prox).van}/${resumenAsis(prox).total} van` : ''}</div>
         </button>`;
     } else {
       html += `<div class="next"><div class="kicker">Calendario</div><div class="when">Sin ensayos a la vista</div><div class="meta">Cuando Samuel añada uno aparecerá aquí.</div></div>`;
@@ -375,7 +596,7 @@
     const titulo = S.diaSel ? cap1(fmt(toDate(S.diaSel), { weekday: 'long', day: 'numeric', month: 'long' })) : 'Próximas fechas';
 
     return `
-      <header class="top"><h1 class="h-title">Calendario</h1></header>
+      <header class="top"><h1 class="h-title">Calendario</h1>${editor() ? '<button class="btn add" data-act="nuevo">+ Nuevo</button>' : ''}</header>
       <div class="cal-head">
         <button class="icon-btn" data-act="mes-1" aria-label="Mes anterior">${svg('left')}</button>
         <div class="m">${esc(fmt(m, { month: 'long', year: 'numeric' }))}</div>
@@ -393,7 +614,7 @@
     return `<button class="event ${e.tipo === 'concierto' ? 'gig' : ''} ${pasado ? 'past' : ''}" data-ev="${esc(e.id)}">
       <span class="date"><b>${d.getDate()}</b><small>${esc(fmt(d, { month: 'short' }).replace('.', ''))}</small></span>
       <span><div class="et">${esc(e.tipoLabel)}${e.lugar ? ' · ' + esc(e.lugar) : ''}</div>
-        <div class="em">${esc(cap1(fmt(d, { weekday: 'long' })))}${e.inicio ? ' · ' + esc(e.inicio) + (e.fin ? '–' + esc(e.fin) : '') : ''}${e.canciones.length ? ' · ' + e.canciones.length + ' canciones' : ''}</div></span>
+        <div class="em">${esc(cap1(fmt(d, { weekday: 'long' })))}${e.inicio ? ' · ' + esc(e.inicio) + (e.fin ? '–' + esc(e.fin) : '') : ''}${e.canciones.length ? ' · ' + e.canciones.length + ' canciones' : ''}${respuestasOK() ? ' · ✓ ' + resumenAsis(e).van + '/' + resumenAsis(e).total : ''}</div></span>
       <span class="chip ${e.tipo === 'concierto' ? 'gig' : 'hot'}">${esc(cuentaAtras(e))}</span>
     </button>`;
   }
@@ -431,6 +652,10 @@
       : `<button class="btn sec" data-act="fondo">Elegir una foto de la galería</button>
          <p class="hint">Por ejemplo, una foto de la banda o del local. Solo se guarda en tu móvil.</p>`}
 
+      ${puedeEditar() ? `<div class="section-label"><span>Editar calendario</span></div>
+        ${S.pin ? `<div class="row"><div class="rt">Edición activada<small>Puedes crear, cambiar y borrar ensayos desde el calendario</small></div><button class="btn sec" style="width:auto;padding:10px 14px" data-act="pin-quitar">Desactivar</button></div>`
+        : `<div class="row" style="display:block"><div class="rt">Solo para quien organiza<small>Escribe el PIN para poder editar el calendario desde este móvil</small></div>
+           <div class="two" style="margin-top:10px"><input id="pin-input" class="inp" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="btn" data-act="pin-activar">Activar</button></div></div>`}` : ''}
       <div class="section-label"><span>Datos</span></div>
       <div class="row"><div class="rt">Origen<small>${esc(origen)}${S.actualizado ? ' · ' + esc(new Date(S.actualizado).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small></div></div>
       <button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar canciones y ensayos'}</button>
@@ -531,7 +756,9 @@
         ${e.inicio ? `<div class="fact">${svg('clock')}<span class="ft">${esc(e.inicio)}${e.fin ? ' – ' + esc(e.fin) : ''}<small>Horario</small></span></div>` : ''}
         ${e.lugar ? `<button class="fact" data-url="${esc('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.lugar))}">${svg('pin')}<span class="ft">${esc(e.lugar)}<small>Abrir en Maps</small></span></button>` : ''}
       </div>
+      ${editor() ? `<div class="btns2" style="margin-top:12px"><button class="btn sec" data-act="editar-ev">Editar</button><button class="btn sec danger" data-act="borrar-ev">${S.guardando ? 'Borrando…' : S.confirmarBorrar ? '¿Seguro? Toca otra vez' : 'Borrar'}</button></div>` : ''}
       ${e.notas ? `<div class="section-label"><span>Notas</span></div><div class="notes">${esc(e.notas)}</div>` : ''}
+      ${bloqueAsistencia(e)}
       <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.cancionesTexto.length || ''}</small></div>
       ${lista ? `<ul class="songs">${lista}</ul>` : '<p class="empty-state">Sin canciones asignadas: repasad todo el setlist.</p>'}
     </div>`;
@@ -610,7 +837,7 @@
       return;
     }
     document.querySelector('.tabs').style.display = '';
-    main.innerHTML = S.view === 'calendario' ? vistaCalendario() : S.view === 'perfil' ? vistaPerfil() : vistaSetlist();
+    main.innerHTML = S.view === 'calendario' ? vistaCalendario() : S.view === 'perfil' ? vistaPerfil() : S.view === 'equipo' ? vistaEquipo() : vistaSetlist();
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.view === S.view));
     renderPanel();
   }
@@ -621,6 +848,25 @@
     let html = '';
     if (det && det.tipo === 'cancion') { const c = cancion(det.id); if (c) html = detalleCancion(c); }
     if (det && det.tipo === 'evento') { const e = evento(det.id); if (e) html = detalleEvento(e); }
+    if (det && det.tipo === 'equipo') {
+      if (p.classList.contains('open') && p.dataset.key === 'equipo') {
+        const b = p.querySelector('[data-act="guardar-equipo"]'); if (b) b.textContent = S.guardando ? 'Guardando…' : 'Guardar';
+        return;
+      }
+      p.innerHTML = formularioEquipo(); p.dataset.key = 'equipo';
+      p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = 0;
+      return;
+    }
+    if (det && det.tipo === 'form') {
+      const key = 'form' + (det.id || det.fecha || '');
+      if (p.classList.contains('open') && p.dataset.key === key) {
+        const b = p.querySelector('[data-act="guardar-ev"]'); if (b) b.textContent = S.guardando ? 'Guardando…' : 'Guardar';
+        return;
+      }
+      p.innerHTML = detalleFormulario(det); p.dataset.key = key;
+      p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = 0;
+      return;
+    }
     if (html) {
       const keepScroll = p.classList.contains('open') && p.dataset.key === det.tipo + det.id;
       const top = p.scrollTop;
@@ -635,12 +881,12 @@
   function abrirDetalle(tipo, id) {
     S.pila = S.pila || [];
     if (S.detalle) S.pila.push(S.detalle);
-    S.detalle = { tipo, id };
+    S.detalle = (id && typeof id === 'object') ? { tipo, ...id } : { tipo, id };
     if (tipo === 'cancion') S.instDetalle = null;
     renderPanel();
   }
   function cerrarDetalle() {
-    S.pila = S.pila || [];
+    S.pila = S.pila || []; S.confirmarBorrar = false;
     S.detalle = S.pila.pop() || null;
     renderPanel();
   }
@@ -655,6 +901,17 @@
     if (d.url) { abrir(d.url); return; }
     if (d.song) { abrirDetalle('cancion', d.song); return; }
     if (d.ev) { abrirDetalle('evento', d.ev); return; }
+    if (d.rsvp) {
+      const e = S.detalle && evento(S.detalle.id);
+      if (!e || S.guardando) return;
+      const nota = (document.getElementById('rsvp-nota')?.value || '').trim();
+      S.guardando = true;
+      enviarRespuesta({ tipo: 'asistencia', ensayo: claveEv(e), respuesta: d.rsvp, detalle: nota })
+        .then(() => toast(d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'))
+        .catch(err => toast('No se pudo enviar: ' + err.message))
+        .finally(() => { S.guardando = false; render(); });
+      return;
+    }
     if (d.day) { S.diaSel = S.diaSel === d.day ? null : d.day; render(); return; }
     if (d.dinst) { S.instDetalle = d.dinst; renderPanel(); return; }
     if (d.inst) { S.perfil.inst = d.inst; guardarPerfil(); render(); return; }
@@ -675,6 +932,44 @@
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
       case 'clear-day': S.diaSel = null; render(); break;
       case 'fondo': document.getElementById('pick-fondo').click(); break;
+      case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
+      case 'guardar-equipo': {
+        if (S.guardando) break;
+        const eq = Object.fromEntries(CAMPOS_EQUIPO.map(([k]) => [k, (document.getElementById('eq-' + k)?.value || '').trim()]));
+        S.guardando = true; renderPanel();
+        enviarRespuesta({ tipo: 'equipo', detalle: JSON.stringify(eq) })
+          .then(() => { S.detalle = null; S.pila = []; S.view = 'equipo'; toast('Equipo guardado'); })
+          .catch(err => toast('No se pudo guardar: ' + err.message))
+          .finally(() => { S.guardando = false; render(); });
+        break;
+      }
+      case 'nuevo': S.confirmarBorrar = false; abrirDetalle('form', { fecha: S.diaSel }); break;
+      case 'editar-ev': S.confirmarBorrar = false; if (S.detalle) abrirDetalle('form', { id: S.detalle.id }); break;
+      case 'borrar-ev': {
+        if (!S.confirmarBorrar) { S.confirmarBorrar = true; renderPanel(); break; }
+        const e = S.detalle && evento(S.detalle.id);
+        if (e) guardarEvento('borrar', { fecha: e.fecha, inicio: e.inicio }, { fecha: e.fecha, inicio: e.inicio });
+        break;
+      }
+      case 'guardar-ev': {
+        const ev = leerFormulario();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.fecha)) { toast('Pon una fecha'); break; }
+        const det = S.detalle; const e = det && det.id ? evento(det.id) : null;
+        guardarEvento(e ? 'editar' : 'crear', ev, e ? { fecha: e.fecha, inicio: e.inicio } : null);
+        break;
+      }
+      case 'todas': document.querySelectorAll('#f-canciones input').forEach(i => { i.checked = true; }); break;
+      case 'ninguna': document.querySelectorAll('#f-canciones input').forEach(i => { i.checked = false; }); break;
+      case 'pin-activar': {
+        const v = (document.getElementById('pin-input')?.value || '').trim();
+        if (!v) { toast('Escribe el PIN'); break; }
+        toast('Comprobando…');
+        llamarScript({ accion: 'comprobar', pin: v })
+          .then(() => { S.pin = v; store.set('pin', v); render(); toast('Edición activada'); })
+          .catch(err => toast(err.message === 'PIN incorrecto' ? 'PIN incorrecto' : 'No se pudo comprobar: ' + err.message));
+        break;
+      }
+      case 'pin-quitar': S.pin = ''; try { localStorage.removeItem('resakon:pin'); } catch { /* nada */ } render(); toast('Edición desactivada'); break;
       case 'quitar-fondo':
         try { localStorage.removeItem('resakon:fondo'); } catch { /* nada */ }
         aplicarFondo(); render(); toast('Fondo quitado'); break;
@@ -703,8 +998,9 @@
   aplicarTema();
   aplicarFondo();
   const cache = store.get('cache', null);
-  if (urlsOK() && cache) { S.data = normalizar(cache.raw); S.actualizado = cache.t; S.origen = 'cache'; }
-  else S.data = normalizar(DEF);
+  if (urlsOK() && cache) { S.raw = cache.raw; S.data = normalizar(cache.raw); S.actualizado = cache.t; S.origen = 'cache'; }
+  else { S.raw = DEF; S.data = normalizar(DEF); }
+  procesarRespuestas();
   render();
   cargar(false);
 

@@ -18,6 +18,14 @@ window.RESAKON_DEFAULT = {
     { orden: 12, titulo: 'Jesucristo García',                 artista: 'Extremoduro' }
   ],
   recursos: [],
+  // Equipo de partida (se sustituye en cuanto cada uno guarda el suyo desde la app)
+  equipo: {
+    Samuel: {
+      instrumento: 'Bajo',
+      ampli: 'Ampeg BA-115 (versión 1)',
+      efectos: 'Compresor DigiTech Bass Squeeze → ecualizador ENO EQ7 (bajo → compresor → EQ → ampli)'
+    }
+  },
   eventos: [
     {
       fecha: '27/02/2027', inicio: '20:00', fin: '22:30', tipo: 'Concierto',

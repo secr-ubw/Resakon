@@ -214,7 +214,7 @@ a { color: inherit; }
 /* ---------- Barra inferior ---------- */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--tabs-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
   background: var(--tabs-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--line);
@@ -277,3 +277,51 @@ html:has(body.con-fondo) { background: var(--bg); }
 .fondo-prev span { position: absolute; z-index: 1; left: 12px; bottom: 10px; font-weight: 700; font-size: 14px; }
 .slider { width: 100%; accent-color: var(--accent); margin: 6px 0 2px; }
 .btns2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* ---------- Edición del calendario ---------- */
+.btn.add { width: auto; padding: 10px 16px; font-size: 14px; }
+.btn.danger { color: #d93025; }
+.form { display: grid; gap: 14px; }
+.form label, .form .lbl { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.form .lbl { display: flex; align-items: center; gap: 8px; }
+.form input, .form select, .form textarea, .inp {
+  font: inherit; font-size: 16px; color: var(--text); background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px; width: 100%; font-weight: 400;
+}
+.form input:focus, .form select:focus, .form textarea:focus, .inp:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mini { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--bg-3); color: var(--text); font-weight: 600; }
+.checks { display: grid; gap: 6px; max-height: 320px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); }
+.chk { display: flex !important; align-items: center; gap: 10px; padding: 6px 8px; color: var(--text) !important; font-weight: 500 !important; font-size: 15px !important; }
+.chk input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; padding: 0; }
+
+/* ---------- Asistencia ---------- */
+.rsvp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rsvp button { padding: 12px 6px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); font-weight: 700; font-size: 14px; }
+.rsvp button.on.ok { background: #0f9d58; border-color: #0f9d58; color: #fff; }
+.rsvp button.on.warn { background: #f29900; border-color: #f29900; color: #fff; }
+.rsvp button.on.bad { background: #d93025; border-color: #d93025; color: #fff; }
+.chip.ok { background: rgba(15, 157, 88, .14); color: #0f9d58; border-color: transparent; font-weight: 700; }
+.chip.warn { background: rgba(242, 153, 0, .16); color: #c27a00; border-color: transparent; font-weight: 700; }
+.chip.bad { background: rgba(217, 48, 37, .12); color: #d93025; border-color: transparent; font-weight: 700; }
+:root[data-theme="dark"] .chip.ok { color: #4fd18b; }
+:root[data-theme="dark"] .chip.warn { color: #ffbd45; }
+:root[data-theme="dark"] .chip.bad { color: #ff7a70; }
+.att-list { border-top: 1px solid var(--line); }
+.att { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+.att b { display: block; font-weight: 650; }
+.att small { color: var(--muted); font-size: 12px; }
+.att-r { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right; max-width: 60%; }
+
+/* ---------- Equipo ---------- */
+.eq-list { display: grid; gap: 10px; }
+.eq-card { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.eq-card.mine { border-color: var(--accent); }
+.eq-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+.eq-head b { font-family: var(--display); font-weight: 800; font-size: 20px; text-transform: uppercase; }
+.eq-head small { color: var(--muted); font-size: 12px; }
+.eq-row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.eq-row small { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.eq-row.falta span { color: #d93025; font-weight: 600; }
+:root[data-theme="dark"] .eq-row.falta span { color: #ff7a70; }
+.tab span { font-size: 10.5px; }

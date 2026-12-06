@@ -13,8 +13,13 @@ window.RESAKON_CONFIG = {
   urls: {
     canciones: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=247991176&single=true&output=csv',  // pestaña "Canciones"
     recursos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1367873240&single=true&output=csv',   // pestaña "Recursos"
-    eventos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1654411282&single=true&output=csv'     // pestaña "Ensayos"
+    eventos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1654411282&single=true&output=csv',    // pestaña "Ensayos"
+    respuestas: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=463351694&single=true&output=csv'  // pestaña de respuestas del formulario (asistencia y equipo), publicada como .csv
   },
+
+  // Enlace PRERRELLENADO del formulario de Google de la banda (ver LEEME).
+  // Cada campo se rellena con su propio nombre: nombre, tipo, ensayo, respuesta, detalle.
+  formulario: 'https://docs.google.com/forms/d/e/1FAIpQLSfQb2hrIK2k_hlkDxAliUlNgXVfwG9FKpPfF8oAfe_ienGLgA/viewform?usp=pp_url&entry.1102245374=nombre&entry.1260357567=Tipo&entry.759587551=ensayo&entry.408559203=Respuesta&entry.744854088=detalle',
 
   // Miembros de la banda: al abrir la app por primera vez cada uno elige quién es
   // y la app le muestra primero el material de su instrumento.
