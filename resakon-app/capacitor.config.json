@@ -1,0 +1,17 @@
+{
+  "appId": "com.resakon.app",
+  "appName": "Resakon",
+  "webDir": "www",
+  "backgroundColor": "#ffffff",
+  "android": {
+    "backgroundColor": "#ffffff"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "LocalNotifications": {
+      "iconColor": "#1f4fff"
+    }
+  }
+}
