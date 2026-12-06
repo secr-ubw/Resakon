@@ -1,0 +1,59 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Localizar la app
+        run: |
+          if [ -f package.json ]; then echo "APP_DIR=." >> "$GITHUB_ENV";
+          elif [ -f resakon-app/package.json ]; then echo "APP_DIR=resakon-app" >> "$GITHUB_ENV";
+          else echo "No encuentro package.json" && exit 1; fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Comprobar SDK de Android
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "sdk.dir=$ANDROID_HOME" > /tmp/local.properties
+          ls "$ANDROID_HOME/platforms" || true
+
+      - name: Instalar dependencias
+        run: cd "$APP_DIR" && npm install
+
+      - name: Crear proyecto Android
+        run: cd "$APP_DIR" && ( [ -d android ] || npx cap add android )
+
+      - name: Iconos y pantalla de carga
+        run: |
+          cd "$APP_DIR"
+          npx capacitor-assets generate --android || echo "AVISO - no se pudieron generar los iconos"
+
+      - name: Sincronizar la web con Android
+        run: cd "$APP_DIR" && npx cap sync android
+
+      - name: Compilar APK
+        run: cp /tmp/local.properties "$APP_DIR/android/local.properties" && cd "$APP_DIR/android" && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Renombrar
+        run: cp "$APP_DIR/android/app/build/outputs/apk/debug/app-debug.apk" Resakon.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Resakon-APK
+          path: Resakon.apk
+          retention-days: 30
