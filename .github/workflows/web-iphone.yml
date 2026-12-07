@@ -1,3 +1,5 @@
+# Publica la carpeta www como página web (GitHub Pages) para quien tenga iPhone:
+# la abren en Safari > Compartir > Añadir a pantalla de inicio.
 name: Publicar web (iPhone)
 
 on:
@@ -12,7 +14,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   web:
@@ -22,12 +24,17 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+
       - name: Localizar www
         run: |
           if [ -d www ]; then echo "WWW=www" >> "$GITHUB_ENV"; else echo "WWW=resakon-app/www" >> "$GITHUB_ENV"; fi
+
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ env.WWW }}
-      - id: deploy
+
+      - name: Publicar
+        id: deploy
         uses: actions/deploy-pages@v4
