@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resakon · Banda</title>
+  <meta name="description" content="Resakon: banda de rock. Miembros, redes y próximos conciertos.">
+  <meta property="og:title" content="Resakon">
+  <meta property="og:description" content="Banda de rock. Miembros, redes y próximos conciertos.">
+  <meta property="og:image" content="img/icon-512.png">
+  <link rel="icon" href="img/icon-192.png" type="image/png">
+  <style>
+    :root { --azul: #1f4fff; --tinta: #0b1030; --gris: #5d6684; --linea: #d9e1f7; --suave: #f3f6ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--tinta); background: #fff; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 32px 20px 60px; }
+    .logo { width: 100%; max-width: 520px; display: block; margin: 0 auto 8px; }
+    .tag { text-align: center; color: var(--gris); margin: 0 0 28px; font-size: 15px; }
+    h2 { font-family: "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+         font-size: 14px; color: var(--azul); margin: 34px 0 12px; }
+    .bio { font-size: 17px; line-height: 1.6; white-space: pre-wrap; }
+    .miembros { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .m { background: var(--suave); border-radius: 14px; padding: 14px; }
+    .m b { display: block; font-size: 18px; text-transform: uppercase; font-family: "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; font-weight: 800; }
+    .m span { color: var(--gris); font-size: 14px; }
+    .bolo { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--linea); }
+    .fecha { background: var(--azul); color: #fff; border-radius: 12px; text-align: center; padding: 8px 0; }
+    .fecha b { display: block; font-size: 26px; line-height: 1; }
+    .fecha small { text-transform: uppercase; font-size: 12px; font-weight: 700; }
+    .bolo strong { font-size: 17px; } .bolo div span { display: block; color: var(--gris); font-size: 14px; margin-top: 2px; }
+    .redes { display: flex; flex-wrap: wrap; gap: 8px; }
+    .redes a { text-decoration: none; color: #fff; background: var(--tinta); padding: 10px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; }
+    .redes a.c { background: var(--azul); }
+    .vacio { color: var(--gris); }
+    footer { margin-top: 48px; text-align: center; color: var(--gris); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <img class="logo" src="img/logo.png" alt="Resakon">
+    <p class="tag" id="tag"></p>
+    <div id="bio-sec"><h2>La banda</h2><div class="bio" id="bio"></div></div>
+    <h2>Quiénes somos</h2>
+    <div class="miembros" id="miembros"></div>
+    <h2>Próximos conciertos</h2>
+    <div id="bolos"><p class="vacio">Cargando…</p></div>
+    <div id="redes-sec"><h2>Síguenos y contacto</h2><div class="redes" id="redes"></div></div>
+    <footer>Resakon</footer>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="data/default.js"></script>
+  <script>
+  (async () => {
+    const CFG = window.RESAKON_CONFIG || { urls: {}, miembros: [] };
+    const DEF = window.RESAKON_DEFAULT || {};
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    const pad = (n) => String(n).padStart(2, '0');
+    function parseCSV(text) {
+      const rows = []; let row = [], f = '', q = false; text = String(text).replace(/^﻿/, '');
+      for (let i = 0; i < text.length; i++) { const c = text[i];
+        if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+        else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+        else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c; }
+      if (f !== '' || row.length) { row.push(f); rows.push(row); }
+      const head = (rows.shift() || []).map(h => norm(h).replace(/\s+/g, '_'));
+      return rows.filter(r => r.some(x => String(x).trim())).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
+    }
+    const bajar = async (u) => { if (!u) return null; try { const r = await fetch(u + '&_t=' + Date.now()); return r.ok ? parseCSV(await r.text()) : null; } catch { return null; } };
+    function parseFecha(s) {
+      s = String(s || '').trim(); let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+      m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+      if (m) { let y = +m[3]; if (y < 100) y += 2000; return `${y}-${pad(m[2])}-${pad(m[1])}`; } return '';
+    }
+
+    const eventos = await bajar(CFG.urls.eventos);
+    // La ficha se reconoce por sus columnas (campo / valor)
+    let fichaRows = null;
+    for (const k of ['ficha', 'avisos', 'caja', 'galeria', 'propuestas']) {
+      const f = await bajar(CFG.urls[k]);
+      if (f && f[0] && 'campo' in f[0] && 'valor' in f[0]) { fichaRows = f; break; }
+    }
+    const ficha = {}; (fichaRows || []).forEach(r => { const k = norm(r.campo).replace(/\s+/g, '_'); if (k && r.valor) ficha[k] = r.valor.trim(); });
+
+    document.getElementById('tag').textContent = [ficha.estilo, ficha.ciudad].filter(Boolean).join(' · ');
+    if (ficha.bio) document.getElementById('bio').textContent = ficha.bio; else document.getElementById('bio-sec').remove();
+
+    document.getElementById('miembros').innerHTML = (CFG.miembros || []).map(m =>
+      `<div class="m"><b>${esc(m.apodo || m.nombre)}</b><span>${esc(m.rol || '')}</span></div>`).join('');
+
+    const hoy = new Date(); const hoyIso = `${hoy.getFullYear()}-${pad(hoy.getMonth() + 1)}-${pad(hoy.getDate())}`;
+    const bolos = (eventos || DEF.eventos || []).map(e => ({ ...e, iso: parseFecha(e.fecha) }))
+      .filter(e => e.iso && e.iso >= hoyIso && /^(concier|bolo)/.test(norm(e.tipo))).sort((a, b) => a.iso.localeCompare(b.iso));
+    document.getElementById('bolos').innerHTML = bolos.length ? bolos.map(e => {
+      const [y, mo, d] = e.iso.split('-').map(Number); const f = new Date(y, mo - 1, d);
+      const mes = f.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '');
+      const dia = f.toLocaleDateString('es-ES', { weekday: 'long' });
+      return `<div class="bolo"><div class="fecha"><b>${d}</b><small>${esc(mes)} ${y}</small></div>
+        <div><strong>${esc(e.lugar || 'Por confirmar')}</strong><span>${esc(dia.charAt(0).toUpperCase() + dia.slice(1))}${e.inicio ? ' · ' + esc(e.inicio) : ''}</span></div></div>`;
+    }).join('') : '<p class="vacio">No hay conciertos anunciados ahora mismo.</p>';
+
+    const REDES = [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['web', 'Web']];
+    const enlace = (v) => /^https?:\/\//i.test(v) ? v : '';
+    let redes = REDES.filter(([k]) => enlace(ficha[k] || '')).map(([k, l]) => `<a href="${esc(ficha[k])}" target="_blank" rel="noopener">${l}</a>`);
+    if (ficha.email) redes.push(`<a class="c" href="mailto:${esc(ficha.email)}">✉ ${esc(ficha.email)}</a>`);
+    if (ficha.telefono) redes.push(`<a class="c" href="tel:${esc(ficha.telefono.replace(/\s/g, ''))}">☎ ${esc(ficha.telefono)}</a>`);
+    if (redes.length) document.getElementById('redes').innerHTML = redes.join(''); else document.getElementById('redes-sec').remove();
+  })();
+  </script>
+</body>
+</html>

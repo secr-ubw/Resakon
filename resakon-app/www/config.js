@@ -14,8 +14,21 @@ window.RESAKON_CONFIG = {
     canciones: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=247991176&single=true&output=csv',  // pestaña "Canciones"
     recursos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1367873240&single=true&output=csv',   // pestaña "Recursos"
     eventos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1654411282&single=true&output=csv',    // pestaña "Ensayos"
-    respuestas: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=463351694&single=true&output=csv'  // pestaña de respuestas del formulario (asistencia y equipo), publicada como .csv
+    respuestas: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=463351694&single=true&output=csv',  // respuestas del formulario (asistencia, equipo, «me la sé» y votos)
+
+    // Pestañas opcionales (publicadas como .csv). Si están vacías, esa sección sale vacía.
+    avisos: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=352726125&single=true&output=csv',
+    caja: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=889207908&single=true&output=csv',
+    galeria: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=1211398181&single=true&output=csv',
+    ficha: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=736767113&single=true&output=csv',
+    propuestas: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQDetebgOJBzSOMitjqp0ZHA3TP6ICL5mg7kxdp-V9hZKBEFp8LHJIG2mRcyVDfPyylVnZNf_xQLfQy/pub?gid=792598173&single=true&output=csv'
   },
+
+  // Web pública (GitHub Pages). La ficha de la banda queda en <webPublica>ficha.html
+  webPublica: 'https://secr-ubw.github.io/Resakon/',
+
+  // Segundos entre canción y canción para calcular la duración del set
+  pausaEntreCanciones: 30,
 
   // Enlace PRERRELLENADO del formulario de Google de la banda (ver LEEME).
   // Cada campo se rellena con su propio nombre: nombre, tipo, ensayo, respuesta, detalle.

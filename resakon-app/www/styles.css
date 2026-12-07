@@ -325,3 +325,75 @@ html:has(body.con-fondo) { background: var(--bg); }
 .eq-row.falta span { color: #d93025; font-weight: 600; }
 :root[data-theme="dark"] .eq-row.falta span { color: #ff7a70; }
 .tab span { font-size: 10.5px; }
+
+/* ---------- Pestaña Banda ---------- */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { text-align: left; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 3px; }
+.tile .ico { font-size: 22px; margin-bottom: 4px; }
+.tile b { font-family: var(--display); font-weight: 800; font-size: 18px; text-transform: uppercase; }
+.tile small { color: var(--muted); font-size: 12px; }
+.lnk { color: var(--accent); font-weight: 600; text-align: left; }
+.aviso { background: var(--accent-soft); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 8px; line-height: 1.45; font-size: 15px; }
+.aviso.fijado { background: var(--accent); color: #fff; }
+.aviso small { display: block; opacity: .7; font-size: 12px; margin-top: 4px; }
+.main > .aviso:first-of-type { margin-top: -4px; }
+
+/* ---------- Me la sé ---------- */
+.mini-team { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tabla-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.tabla { border-collapse: collapse; width: 100%; font-size: 13px; }
+.tabla th { text-align: left; padding: 8px 10px; font-weight: 600; min-width: 150px; }
+.tabla th small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
+.tabla td { text-align: center; padding: 6px 4px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.tabla tr + tr th, .tabla tr + tr td { border-top: 1px solid var(--line); }
+.dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-3); }
+.dot.ok { background: #0f9d58; } .dot.warn { background: #f29900; } .dot.bad { background: #d93025; }
+.legend .l::before { box-shadow: none !important; }
+.legend .l.ok::before { background: #0f9d58; } .legend .l.warn::before { background: #f29900; } .legend .l.bad::before { background: #d93025; }
+.rsvp.two-b { grid-template-columns: 1fr 1fr; margin-top: 4px; }
+.votos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.votos small { color: var(--muted); font-size: 12px; }
+
+/* ---------- Caja ---------- */
+.when.neg, .importe.neg { color: #d93025; }
+.importe { font-weight: 700; white-space: nowrap; }
+.importe.pos { color: #0f9d58; }
+:root[data-theme="dark"] .importe.pos { color: #4fd18b; }
+
+/* ---------- Duración ---------- */
+.dur { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 8px; }
+.dur-top { display: flex; align-items: baseline; gap: 10px; }
+.dur-top b { font-family: var(--display); font-weight: 800; font-size: 28px; }
+.dur-top span, .dur small { color: var(--muted); font-size: 13px; }
+.bar { height: 10px; border-radius: 99px; background: var(--bg-3); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.bar i.over { background: #d93025; }
+.dur-msg { font-weight: 700; color: #0f9d58; } .dur-msg.over { color: #d93025; }
+.warn-t { color: #c27a00 !important; }
+
+/* ---------- Metrónomo ---------- */
+.metro { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 12px; }
+.metro-bpm { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.metro-bpm .icon-btn { width: 44px; height: 44px; font-weight: 700; font-size: 14px; }
+.metro-bpm b { font-family: var(--display); font-weight: 800; font-size: 46px; min-width: 96px; text-align: center; line-height: 1; }
+.metro-dots { display: flex; justify-content: center; gap: 10px; }
+.metro-dots i { width: 18px; height: 18px; border-radius: 50%; background: var(--bg-3); transition: background .05s, transform .05s; }
+.metro-dots i.acc { box-shadow: inset 0 0 0 2px var(--accent); }
+.metro-dots i.on { background: var(--accent); transform: scale(1.25); }
+
+/* ---------- Afinador ---------- */
+.tuner { display: grid; justify-items: center; gap: 6px; margin-top: 16px; }
+.dial { position: relative; width: 260px; height: 130px; overflow: hidden; border-radius: 130px 130px 0 0; background: var(--bg-2); border: 1px solid var(--line); border-bottom: 0; }
+.dial .m0 { position: absolute; left: 50%; top: 8px; width: 2px; height: 22px; background: #0f9d58; transform: translateX(-50%); }
+#tu-aguja { position: absolute; left: 50%; bottom: 0; width: 4px; height: 112px; margin-left: -2px; background: var(--muted); border-radius: 4px; transform-origin: 50% 100%; transition: transform .12s, background .12s; }
+#tu-aguja.ok { background: #0f9d58; } #tu-aguja.casi { background: #f29900; } #tu-aguja.mal { background: #d93025; }
+.tu-nota { font-family: var(--display); font-weight: 800; font-size: 64px; line-height: 1; margin-top: 6px; }
+.tu-nota small { font-size: 24px; color: var(--muted); }
+.tu-nota em { display: block; font-style: normal; font-size: 16px; color: var(--muted); text-align: center; font-family: var(--body); font-weight: 600; }
+.tu-est { font-weight: 700; min-height: 22px; }
+.cuerdas { display: flex; gap: 8px; margin-top: 8px; }
+.cuerdas span { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-2); border: 1px solid var(--line); font-weight: 800; font-size: 16px; line-height: 1; }
+.cuerdas span small { font-size: 9px; color: var(--muted); font-weight: 600; margin-top: -10px; }
+.cuerdas span.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.cuerdas span.on small { color: #fff; }
+.tuner .btn { width: 100%; }
