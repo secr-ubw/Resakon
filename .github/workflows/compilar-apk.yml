@@ -72,6 +72,11 @@ jobs:
           cp /tmp/local.properties "$APP_DIR/android/local.properties"
           cd "$APP_DIR/android" && chmod +x gradlew
           if [ -n "$KS_B64" ]; then
+            # Limpia espacios, saltos de línea o caracteres invisibles que se cuelan al pegar los secretos
+            KS_PASS=$(printf '%s' "$KS_PASS" | sed 's/^[[:space:]]*[Ss]ecret:[[:space:]]*//' | LC_ALL=C tr -cd 'A-Za-z0-9_-')
+            KS_B64=$(printf '%s' "$KS_B64" | LC_ALL=C tr -cd 'A-Za-z0-9+/=')
+            export KS_PASS
+            echo "Contraseña: ${#KS_PASS} caracteres (deberían ser 24)"
             ./gradlew assembleRelease --no-daemon
             BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
             echo "$KS_B64" | base64 -d > /tmp/resakon.p12
