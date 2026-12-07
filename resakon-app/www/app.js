@@ -229,6 +229,7 @@
     if (t('cancion', 'instrumento')) return 'recursos';
     if (t('fecha', 'inicio') && (k.includes('lugar') || k.includes('fin'))) return 'eventos';
     if (t('canal', 'fuente')) return 'rider';
+    if (t('sala') && (k.includes('estado') || k.includes('contacto'))) return 'salas';
     if (t('importe')) return 'caja';
     if (t('campo', 'valor')) return 'ficha';
     if (t('propuesto_por') || t('artista', 'estado')) return 'propuestas';
@@ -263,7 +264,7 @@
       if (!encontradas.has('canciones') || !encontradas.has('eventos')) {
         throw new Error(`no encuentro la pestaña ${!encontradas.has('canciones') ? 'Canciones' : 'Ensayos'}${fallos.length ? ' (' + fallos[0] + ')' : ' entre los enlaces'}`);
       }
-      for (const k of ['recursos', 'respuestas', 'avisos', 'caja', 'galeria', 'ficha', 'propuestas', 'rider']) {
+      for (const k of ['recursos', 'respuestas', 'avisos', 'caja', 'galeria', 'ficha', 'propuestas', 'rider', 'salas']) {
         if (!encontradas.has(k)) raw[k] = previaExtra[k] || [];
       }
       // Google tarda unos minutos en publicar los cambios: justo después de editar
@@ -323,7 +324,7 @@
       respuesta: norm(r.respuesta), detalle: String(r.detalle || '')
     }));
     const locales = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {};
     for (const r of [...filas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
@@ -331,10 +332,13 @@
       if (r.tipo === 'voto' && r.ensayo) (votos[r.ensayo] = votos[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'foto') fotos[r.nombre] = r.detalle;
       if (r.tipo === 'setlist' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) setlists[r.ensayo] = r;
+      if (r.tipo === 'encuesta' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) encuestas[r.ensayo] = r;
+      if (r.tipo === 'disp' && r.ensayo) (disp[r.ensayo] = disp[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'cumple') { if (/^\d{1,2}\/\d{1,2}$/.test(r.detalle)) cumples[r.nombre] = r.detalle; else delete cumples[r.nombre]; }
       if (r.tipo === 'tarea' && r.ensayo) ((tareas[r.ensayo] = tareas[r.ensayo] || {})[r.respuesta] = r);
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -660,8 +664,9 @@
     const ico = (t) => t.startsWith('vid') ? 'play' : t.startsWith('alb') ? 'doc' : 'music';
     return `<h1 class="h-title" style="margin:6px 0 4px">Galería</h1>
       <p class="hint" style="margin-top:0">Fotos y vídeos de ensayos y conciertos (enlaces a Drive, Instagram, YouTube…).</p>
+      ${bloqueMediosDrive()}
       <div style="margin-top:12px">${S.galeria.length ? S.galeria.map(g => linkBtn(g.url, g.titulo || cap1(g.tipo), [g.fecha ? fmt(toDate(g.fecha), { day: 'numeric', month: 'short', year: 'numeric' }) : '', dominio(g.url)].filter(Boolean).join(' · '), ico(g.tipo))).join('')
-        : '<p class="empty-state">Todavía no hay nada. Se añade en la hoja, pestaña Galería.</p>'}</div>`;
+        : (S.medios && S.medios.length ? '' : '<p class="empty-state">Todavía no hay nada. Se añade en la hoja, pestaña Galería.</p>')}</div>`;
   }
 
   /* ---------- Avisos ---------- */
@@ -679,6 +684,7 @@
       <p class="hint" style="margin-top:0">Página para pasar a salas, festivales u otros grupos: bio, miembros, redes y próximos conciertos (sin ensayos).</p>
       ${CFG.webPublica ? `<div class="btns2" style="margin:12px 0"><button class="btn" data-act="compartir-ficha">Compartir enlace</button><button class="btn sec" data-url="${esc(urlFicha())}">Abrir</button></div>
         <p class="hint">${esc(urlFicha())}</p>` : '<p class="hint">Falta poner la dirección de GitHub Pages en config.js (webPublica).</p>'}
+      ${bloqueQR()}
       ${bloqueRider()}
       <div class="section-label"><span>Lo que se ve</span></div>
       <div class="notes ${f.bio ? '' : 'empty'}">${esc(f.bio || 'Sin bio: escríbela en la hoja, pestaña Ficha.')}</div>
@@ -805,16 +811,69 @@
 
   /* ---------- Drive de la banda ---------- */
   const idDrive = () => { const m = String(CFG.drive || '').match(/folders\/([A-Za-z0-9_-]+)/) || String(CFG.drive || '').match(/[?&]id=([A-Za-z0-9_-]+)/); return m ? m[1] : ''; };
+  /* ---- Drive directo desde la app (con el script «puente» de Google) ---- */
+  const driveDirecto = () => !!CFG.driveScript;
+  async function driveGet(carpeta) {
+    const u = `${CFG.driveScript}?clave=${encodeURIComponent(CFG.driveClave || '')}&carpeta=${encodeURIComponent(carpeta || '')}&_t=${Date.now()}`;
+    const r = await fetch(u); const t = await r.text();
+    let j; try { j = JSON.parse(t); } catch { throw new Error('el script no responde (¿implementado para «Cualquier usuario»?)'); }
+    if (!j.ok) throw new Error(j.error || 'error'); return j;
+  }
+  async function drivePost(datos) {
+    const r = await fetch(CFG.driveScript, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...datos, clave: CFG.driveClave || '', nombre: S.perfil.nombre || 'Alguien' }) });
+    const t = await r.text(); let j; try { j = JSON.parse(t); } catch { throw new Error('el script no responde'); }
+    if (!j.ok) throw new Error(j.error || 'error'); return j;
+  }
+  async function driveAbrir(carpeta) {
+    S.drive = { ...(S.drive || {}), cargando: true, error: '' }; renderPanel();
+    try { S.drive.datos = await driveGet(carpeta); S.drive.actual = S.drive.datos.carpeta.id; }
+    catch (e) { S.drive.error = e.message; }
+    S.drive.cargando = false; renderPanel();
+  }
+  const aBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+  async function driveSubir(archivos, subcarpeta) {
+    const lista = [...archivos];
+    for (let i = 0; i < lista.length; i++) {
+      const f = lista[i];
+      if (f.size > 30 * 1048576) { toast(`${f.name}: es demasiado grande (máx. 30 MB)`); continue; }
+      toast(`Subiendo ${lista.length > 1 ? `${i + 1}/${lista.length} · ` : ''}${f.name}…`);
+      await drivePost({ accion: 'subir', carpeta: subcarpeta ? '' : (S.drive?.actual || ''), subcarpeta: subcarpeta || '', archivo: f.name, tipo: f.type || 'application/octet-stream', datos: await aBase64(f) });
+    }
+    toast(lista.length > 1 ? 'Archivos subidos al Drive' : 'Subido al Drive');
+  }
+  function iconoArchivo(t) { return t.startsWith('image/') ? '🖼️' : t.startsWith('video/') ? '🎬' : t.startsWith('audio/') ? '🎵' : t.includes('pdf') ? '📕' : t.includes('spreadsheet') ? '📊' : t.includes('document') ? '📄' : '📎'; }
   function seccionDrive() {
     const id = idDrive();
-    if (!id) return '<h1 class="h-title">Drive</h1><p class="hint">Falta poner el enlace de la carpeta en config.js (drive).</p>';
-    const vista = S.vistaDrive || 'list';
+    if (!driveDirecto()) {
+      if (!id) return '<h1 class="h-title">Drive</h1><p class="hint">Falta poner el enlace de la carpeta en config.js (drive).</p>';
+      const vista = S.vistaDrive || 'list';
+      return `<h1 class="h-title" style="margin:6px 0 4px">Drive</h1>
+        <p class="hint" style="margin-top:0">La carpeta compartida de la banda. Para subir cosas, ábrela en la app de Drive.</p>
+        <div class="btns2" style="margin:12px 0"><button class="btn" data-url="${esc('https://drive.google.com/drive/folders/' + id)}">Abrir en Drive</button>
+          <button class="btn sec" data-act="drive-vista">${vista === 'list' ? 'Ver en cuadrícula' : 'Ver en lista'}</button></div>
+        <div class="drive-frame"><iframe src="https://drive.google.com/embeddedfolderview?id=${esc(id)}#${vista}" title="Drive de Resakon" loading="lazy"></iframe></div>`;
+    }
+    const D = S.drive || {};
+    if (!D.datos && !D.cargando && !D.error) { setTimeout(() => driveAbrir(''), 0); }
+    const d = D.datos;
+    const yo = S.perfil.nombre, admin = esAdmin();
     return `<h1 class="h-title" style="margin:6px 0 4px">Drive</h1>
-      <p class="hint" style="margin-top:0">La carpeta compartida de la banda. Para subir cosas, ábrela en la app de Drive.</p>
-      <div class="btns2" style="margin:12px 0"><button class="btn" data-url="${esc('https://drive.google.com/drive/folders/' + id)}">Abrir en Drive</button>
-        <button class="btn sec" data-act="drive-vista">${vista === 'list' ? 'Ver en cuadrícula' : 'Ver en lista'}</button></div>
-      <div class="drive-frame"><iframe src="https://drive.google.com/embeddedfolderview?id=${esc(id)}#${vista}" title="Drive de Resakon" loading="lazy"></iframe></div>
-      <p class="hint">Si sale vacío o pide permiso, la carpeta no está compartida con «Cualquier persona con el enlace». Recuerda que, así compartida, puede verla cualquiera que tenga el enlace.</p>`;
+      ${d ? `<div class="miga">${d.ruta.map((r, i) => i < d.ruta.length - 1 ? `<button class="lnk" data-dcarp="${esc(r.id)}">${esc(r.nombre)}</button> › ` : `<b>${esc(r.nombre)}</b>`).join('')}</div>` : ''}
+      <div class="btns2" style="margin:12px 0"><button class="btn" data-act="drive-subir">⬆ Subir archivos</button><button class="btn sec" data-act="drive-nueva">+ Carpeta</button></div>
+      ${D.nueva ? `<div class="two" style="margin-bottom:10px"><input id="drive-nombre" class="inp" placeholder="Nombre de la carpeta"><button class="btn" data-act="drive-crear">Crear</button></div>` : ''}
+      ${D.cargando ? '<p class="empty-state">Cargando…</p>' : ''}
+      ${D.error ? `<p class="empty-state" style="color:#d93025">No se pudo abrir el Drive: ${esc(D.error)}</p><button class="btn sec" data-act="drive-recargar">Reintentar</button>` : ''}
+      ${d && !D.cargando ? `
+        ${d.carpetas.length ? `<div class="dgrid">${d.carpetas.map(c => `<button class="dcar" data-dcarp="${esc(c.id)}"><span>📁</span><b>${esc(c.nombre)}</b></button>`).join('')}</div>` : ''}
+        ${d.archivos.length ? `<div class="dgrid">${d.archivos.map(f => {
+          const img = /^(image|video)\//.test(f.tipo);
+          const puede = admin || (f.autor && f.autor === yo);
+          return `<div class="darch"><button class="dprev" data-url="${esc(f.ver)}">${img ? `<img loading="lazy" src="https://drive.google.com/thumbnail?id=${esc(f.id)}&sz=w300" alt="">${f.tipo.startsWith('video/') ? '<i>▶</i>' : ''}` : `<span>${iconoArchivo(f.tipo)}</span>`}</button>
+            <div class="dinfo"><b>${esc(f.nombre)}</b><small>${f.autor ? esc(apodoDe(f.autor)) + ' · ' : ''}${esc(fmt(new Date(f.fecha), { day: 'numeric', month: 'short' }))} · ${(f.tam / 1048576).toFixed(1)} MB</small></div>
+            ${puede ? `<button class="dborrar" data-dborrar="${esc(f.id)}">${D.confirmar === f.id ? '¿Seguro?' : '🗑'}</button>` : ''}</div>`; }).join('')}</div>` : ''}
+        ${!d.carpetas.length && !d.archivos.length ? '<p class="empty-state">Carpeta vacía.</p>' : ''}
+        <div class="btns2" style="margin-top:14px"><button class="btn sec" data-act="drive-recargar">↻ Actualizar</button><button class="btn sec" data-url="${esc('https://drive.google.com/drive/folders/' + (D.actual || id))}">Abrir en Drive</button></div>` : ''}
+      <p class="hint">Lo que borras va a la papelera del Drive (se puede recuperar 30 días). Cada uno puede borrar lo suyo; Samuel, todo.</p>`;
   }
 
   /* ---------- Pestaña Banda ---------- */
@@ -833,6 +892,8 @@
         ${tile('progreso', 'Me la sé', `${prog}% del setlist dominado`, '✅')}
         ${tile('votos', 'Votaciones', abiertas ? `${abiertas} abiertas` : 'Ninguna abierta', '🗳️')}
         ${tile('caja', 'Caja', euros(saldo), '💶')}
+        ${tile('fechas', 'Fechas', (() => { const n = encuestas().filter(e => !e.cerrada).length; return n ? `${n} votación${n > 1 ? 'es' : ''} abierta${n > 1 ? 's' : ''}` : 'Votar días de ensayo'; })(), '🗓️')}
+        ${tile('salas', 'Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`, '🏟️')}
         ${tile('practica', 'Práctica', (() => { const m = (S.practica || []).filter(p => p.t >= inicioSemana()).reduce((t, p) => t + p.min, 0); return m ? `${m} min esta semana` : 'Nadie esta semana'; })(), '💪')}
         ${tile('estadisticas', 'Asistencia', 'Quién viene más', '📊')}
         ${tile('galeria', 'Galería', `${S.galeria.length} enlaces`, '📸')}
@@ -850,11 +911,11 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
-  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); }
+  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); }
 
   /* ================= TANDA 3: setlist, letras, práctica, grabadora, estadísticas, tareas, rider, novedades ================= */
   const esAdmin = () => !!S.perfil.nombre && S.perfil.nombre === (CFG.admin || 'Samuel');
@@ -1075,8 +1136,8 @@
         <button class="btn ${g ? 'rojo' : ''}" data-act="rec">${g ? '■ Parar' : '● Grabar'}</button></div>
       ${Rec.url && !g ? `<div class="section-label"><span>Última grabación</span><small>${(Rec.blob.size / 1048576).toFixed(1)} MB</small></div>
         <audio controls src="${Rec.url}" style="width:100%"></audio>
-        <div class="btns2" style="margin-top:10px"><button class="btn" data-act="rec-compartir">Compartir</button>${idDrive() ? `<button class="btn sec" data-url="${esc('https://drive.google.com/drive/folders/' + idDrive())}">Abrir el Drive</button>` : ''}</div>
-        <p class="hint">Para el Drive: pulsa Compartir y elige «Drive». La grabación se pierde si cierras la app sin compartirla.</p>` : ''}
+        <div class="btns2" style="margin-top:10px"><button class="btn" data-act="rec-compartir">Compartir</button>${driveDirecto() ? '<button class="btn sec" data-act="rec-drive">⬆ Subir al Drive</button>' : idDrive() ? `<button class="btn sec" data-url="${esc('https://drive.google.com/drive/folders/' + idDrive())}">Abrir el Drive</button>` : ''}</div>
+        <p class="hint">${driveDirecto() ? '«Subir al Drive» la guarda en la carpeta Grabaciones del Drive de la banda.' : 'Para el Drive: pulsa Compartir y elige «Drive».'} La grabación se pierde si cierras la app sin guardarla.</p>` : ''}
       <p class="hint">Deja el móvil a unos metros de la banda. Mejor grabaciones de canciones sueltas que el ensayo entero de golpe: ocupan menos y se comparten mejor.</p>`;
   }
 
@@ -1170,6 +1231,232 @@
     if (LN && S.perfil.avisos) {
       LN.checkPermissions().then(p => { if (p.display === 'granted') LN.schedule({ notifications: msgs.slice(0, 5).map((m, i) => ({ id: 900000 + Math.floor(Math.random() * 90000) + i, title: 'Resakon', body: m, schedule: { at: new Date(Date.now() + 1500 + i * 400) } })) }); }).catch(() => {});
     }
+  }
+
+  /* ================= TANDA 4: actualizaciones, fechas, escenario, salas, PDF, QR, cumpleaños, fotos del Drive ================= */
+
+  /* ---------- Aviso de versión nueva (solo en la APK) ---------- */
+  const REPO = CFG.repo || 'secr-ubw/Resakon';
+  const urlDescarga = () => `https://github.com/${REPO}/releases/latest/download/Resakon.apk`;
+  async function comprobarVersion() {
+    if (!isNative) return;
+    try {
+      const mia = await fetch('version.json', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+      if (!mia || !mia.build) return;
+      S.miBuild = mia.build;
+      const ult = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' }).then(r => r.json());
+      const n = parseInt(String(ult.tag_name || '').replace(/\D/g, ''), 10);
+      if (n && n > mia.build) { S.versionNueva = n; render(); }
+    } catch { /* sin conexión: ya avisará otro día */ }
+  }
+  const bannerVersion = () => S.versionNueva ? `<button class="aviso fijado" data-url="${esc(urlDescarga())}">⬇️ Hay una versión nueva de la app (1.${S.versionNueva}). Toca para descargarla e instálala encima.</button>` : '';
+
+  /* ---------- Votar fechas de ensayo ---------- */
+  // tipo 'encuesta' (la crea Samuel): ensayo = id, detalle = {titulo, opciones:[{fecha,inicio,fin}], cerrada}
+  // tipo 'disp' (cada miembro): ensayo = id de encuesta, detalle = índices que le van bien, separados por comas
+  function encuestas() {
+    return Object.entries(S.encuestas || {}).map(([id, r]) => { try { return { id, t: r.t, ...JSON.parse(r.detalle) }; } catch { return null; } })
+      .filter(e => e && e.opciones && e.opciones.length).sort((a, b) => b.t - a.t);
+  }
+  function seccionFechas() {
+    const ms = CFG.miembros || [];
+    const lista = encuestas();
+    const tarjeta = (enc) => {
+      const disp = (S.disp || {})[enc.id] || {};
+      const mias = new Set(String(disp[S.perfil.nombre]?.detalle || '').split(',').filter(x => x !== '').map(Number));
+      const votos = enc.opciones.map((_, i) => ms.filter(m => String(disp[m.nombre]?.detalle || '').split(',').includes(String(i))));
+      const max = Math.max(0, ...votos.map(v => v.length));
+      const responden = ms.filter(m => disp[m.nombre]).length;
+      return `<div class="eq-card">
+        <div class="eq-head"><b>${esc(enc.titulo || 'Ensayo')}</b><small>${enc.cerrada ? 'Cerrada' : `${responden}/${ms.length} han respondido`}</small></div>
+        ${enc.opciones.map((o, i) => { const d = toDate(o.fecha); const ok = votos[i].length; const top = ok && ok === max;
+          return `<div class="opcion ${top ? 'top' : ''}">
+            ${!enc.cerrada && respuestasOK() && S.perfil.nombre ? `<input type="checkbox" data-disp="${esc(enc.id)}" data-op="${i}" ${mias.has(i) ? 'checked' : ''}>` : ''}
+            <span class="op-t"><b>${esc(cap1(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' })))}${o.inicio ? ' · ' + esc(o.inicio) + (o.fin ? '–' + esc(o.fin) : '') : ''}</b>
+              <span class="votantes">${votos[i].map(m => avatar(m.nombre, 20)).join('')}</span></span>
+            <span class="op-n">${ok}/${ms.length}${top ? ' ⭐' : ''}</span></div>`; }).join('')}
+        ${!enc.cerrada && respuestasOK() && S.perfil.nombre ? `<button class="btn sec" style="margin-top:10px" data-act="guardar-disp" data-enc="${esc(enc.id)}">Guardar mis días</button>` : ''}
+        ${esAdmin() ? `<div class="btns2" style="margin-top:8px">${!enc.cerrada ? `<button class="btn sec" data-act="cerrar-enc" data-enc="${esc(enc.id)}">Cerrar votación</button>` : '<span></span>'}<button class="btn sec" data-act="copiar-enc" data-enc="${esc(enc.id)}">Copiar la mejor para la hoja</button></div>` : ''}
+      </div>`;
+    };
+    const nueva = S.nuevaEnc;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Fechas</h1>
+      <p class="hint" style="margin-top:0">Marca los días que puedes y pulsa «Guardar mis días». ⭐ = el día que le va bien a más gente.</p>
+      ${esAdmin() ? (nueva ? `<div class="eq-card form" style="margin-top:12px">
+          <label>Título<input id="enc-titulo" class="inp" value="${esc(nueva.titulo || '')}" placeholder="Ensayo extra antes del concierto"></label>
+          ${nueva.opciones.map((o, i) => `<div class="two"><input type="date" class="inp" data-encf="${i}" value="${esc(o.fecha || '')}"><input type="time" class="inp" data-enci="${i}" value="${esc(o.inicio || '17:00')}"></div>`).join('')}
+          <div class="btns2"><button class="btn sec" data-act="enc-mas">+ Otra fecha</button><button class="btn" data-act="enc-crear">Publicar votación</button></div>
+        </div>` : '<button class="btn" data-act="enc-nueva" style="margin-top:12px">+ Nueva votación de fechas</button>') : ''}
+      <div class="eq-list" style="margin-top:12px">${lista.length ? lista.map(tarjeta).join('') : '<p class="empty-state">No hay votaciones de fechas.</p>'}</div>`;
+  }
+  function leerNuevaEnc() {
+    const n = S.nuevaEnc; if (!n) return;
+    n.titulo = document.getElementById('enc-titulo')?.value || n.titulo;
+    n.opciones.forEach((o, i) => { o.fecha = document.querySelector(`[data-encf="${i}"]`)?.value || o.fecha; o.inicio = document.querySelector(`[data-enci="${i}"]`)?.value || o.inicio; });
+  }
+
+  /* ---------- Modo escenario ---------- */
+  const Esc = { i: 0, t0: 0, timer: 0, lock: null, ev: null, latido: 0 };
+  function abrirEscenario(e) {
+    Esc.ev = e.id; Esc.i = 0; Esc.t0 = 0;
+    abrirDetalle('escenario', e.id);
+    try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { Esc.lock = l; }).catch(() => {}); } catch { /* sin bloqueo de pantalla */ }
+  }
+  function cerrarEscenario() { clearInterval(Esc.timer); clearInterval(Esc.latido); Esc.timer = Esc.latido = 0; Esc.t0 = 0; try { Esc.lock && Esc.lock.release(); } catch { /* nada */ } Esc.lock = null; }
+  function escenarioHTML() {
+    const e = evento(Esc.ev); if (!e) return '';
+    const ids = e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id);
+    const c = cancion(ids[Esc.i]); const sig = cancion(ids[Esc.i + 1]);
+    const d = duracionSet(ids);
+    let disp = e.minutos ? e.minutos * 60 : 0;
+    return `<div class="escena">
+      <div class="esc-top"><button data-act="close">✕</button><span>${Esc.i + 1} / ${ids.length}</span>
+        <span id="esc-reloj">${Esc.t0 ? fmtDur((Date.now() - Esc.t0) / 1000) : (d.musica ? 'Set: ' + fmtDur(d.total) + (disp ? ' de ' + fmtDur(disp) : '') : '')}</span>
+        <button data-act="esc-reloj">${Esc.t0 ? '⏹' : '⏱'}</button></div>
+      ${c ? `<div class="esc-cancion" data-act="esc-sig">
+          <div class="esc-n">${Esc.i + 1}</div>
+          <h1>${esc(c.titulo)}</h1>
+          <div class="esc-meta">${[c.tono && c.tono !== 'Original' ? 'Tono ' + c.tono : '', c.bpm ? c.bpm + ' bpm' : '', c.duracion].filter(Boolean).map(esc).join(' · ')}
+            ${c.bpm ? '<i class="esc-pulso" id="esc-pulso"></i>' : ''}</div>
+          ${c.explicacion ? `<div class="esc-notas">${esc(c.explicacion)}</div>` : ''}
+          ${c.letra ? `<div class="esc-letra">${letraHTML(c.letra, 0)}</div>` : ''}
+        </div>` : '<div class="esc-cancion"><h1>¡Fin del set! 🤘</h1></div>'}
+      <div class="esc-bottom"><button data-act="esc-ant" ${Esc.i === 0 ? 'disabled' : ''}>◀</button>
+        <div class="esc-sig">${sig ? 'Siguiente: <b>' + esc(sig.titulo) + '</b>' : c ? 'Última canción' : ''}</div>
+        <button data-act="esc-sig" ${!c ? 'disabled' : ''}>▶</button></div>
+    </div>`;
+  }
+  function pintarEscenario() {
+    const p = document.getElementById('panel'); p.innerHTML = escenarioHTML(); p.scrollTop = 0;
+    clearInterval(Esc.latido);
+    const e = evento(Esc.ev); const ids = e ? (e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id)) : [];
+    const c = cancion(ids[Esc.i]); const bpm = parseInt(c && c.bpm, 10);
+    if (bpm) { Esc.latido = setInterval(() => { const el = document.getElementById('esc-pulso'); if (!el) return; el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 90); }, 60000 / bpm); }
+  }
+
+  /* ---------- Agenda de salas ---------- */
+  const ESTADOS_SALA = ['confirmado', 'hablando', 'escrito', 'pendiente', 'sin respuesta', 'descartado'];
+  function seccionSalas() {
+    const salas = ((S.raw && S.raw.salas) || []).map(r => ({
+      sala: String(r.sala || '').trim(), ciudad: String(r.ciudad || '').trim(), contacto: String(r.contacto || '').trim(),
+      telefono: String(r.telefono || '').trim(), email: String(r.email || '').trim(), web: safeUrl(r.web || r.instagram),
+      aforo: String(r.aforo || '').trim(), paga: String(r.paga || r.cache || '').trim(), estado: norm(r.estado) || 'pendiente',
+      ultimo: parseFecha(r.ultimo_contacto || r.ultimo || ''), notas: String(r.notas || '').trim()
+    })).filter(s => s.sala);
+    const orden = (s) => { const i = ESTADOS_SALA.indexOf(s.estado); return i < 0 ? 3 : i; };
+    salas.sort((a, b) => orden(a) - orden(b) || a.sala.localeCompare(b.sala));
+    const color = { confirmado: 'ok', hablando: 'warn', escrito: 'hot', 'sin respuesta': 'bad', descartado: '' };
+    const cuenta = (e) => salas.filter(s => s.estado === e).length;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Salas</h1>
+      <p class="hint" style="margin-top:0">Agenda para buscar bolos. Se rellena en la hoja, pestaña Salas.</p>
+      ${salas.length ? `<div class="chips" style="margin:10px 0">${['confirmado', 'hablando', 'escrito', 'sin respuesta'].filter(cuenta).map(e => `<span class="chip ${color[e]}">${cap1(e)}: ${cuenta(e)}</span>`).join('')}</div>` : ''}
+      <div class="eq-list">${salas.length ? salas.map(s => {
+        const dias = s.ultimo ? Math.round((new Date() - toDate(s.ultimo)) / DIA) : null;
+        return `<div class="eq-card">
+          <div class="eq-head"><b>${esc(s.sala)}</b><span class="chip ${color[s.estado] || ''}">${esc(cap1(s.estado))}</span></div>
+          <div class="hint" style="margin:0 0 8px">${[s.ciudad, s.aforo ? 'Aforo ' + s.aforo : '', s.paga ? 'Paga: ' + s.paga : ''].filter(Boolean).map(esc).join(' · ')}</div>
+          ${s.contacto ? `<div class="hint" style="margin:0 0 6px">Contacto: <b>${esc(s.contacto)}</b></div>` : ''}
+          ${dias != null ? `<div class="hint" style="margin:0 0 6px;${dias > 14 && ['escrito', 'sin respuesta'].includes(s.estado) ? 'color:#d93025' : ''}">Último contacto: hace ${dias} días${dias > 14 && ['escrito', 'sin respuesta'].includes(s.estado) ? ' · toca volver a escribir' : ''}</div>` : ''}
+          ${s.notas ? `<div class="notes" style="font-size:14px;margin-bottom:8px">${esc(s.notas)}</div>` : ''}
+          <div class="chips">${s.telefono ? `<button class="chip" data-url="tel:${esc(s.telefono.replace(/\s/g, ''))}">📞 Llamar</button><button class="chip" data-url="https://wa.me/${esc(s.telefono.replace(/\D/g, '').replace(/^(?!34)(\d{9})$/, '34$1'))}">💬 WhatsApp</button>` : ''}
+            ${s.email ? `<button class="chip" data-url="mailto:${esc(s.email)}">✉️ Email</button>` : ''}${s.web ? `<button class="chip" data-url="${esc(s.web)}">🌐 Web</button>` : ''}</div>
+        </div>`; }).join('') : '<p class="empty-state">Aún no hay salas. Añade la pestaña Salas a la hoja.</p>'}</div>`;
+  }
+
+  /* ---------- Setlist en PDF para el escenario ---------- */
+  function pdfSetlist(e) {
+    const ids = e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id);
+    const cs = ids.map(cancion).filter(Boolean);
+    const W = 595, H = 842, M = 40;
+    const tam = Math.max(18, Math.min(46, Math.floor((H - 150) / Math.max(1, cs.length) / 1.25)));
+    const latin = (t) => String(t).normalize('NFC').replace(/[^\x20-\xff]/g, '?').replace(/([\\()])/g, '\\$1');
+    const ancho = (t, s) => t.length * s * 0.56;
+    let y = H - M - 26; const ops = [];
+    const txt = (x, yy, s, t, f = 'F2') => ops.push(`BT /${f} ${s} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${latin(t)}) Tj ET`);
+    txt(M, y, 26, 'RESAKON'); txt(M + 150, y, 14, `${cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'long' }))}${e.lugar ? ' - ' + e.lugar : ''}`, 'F1');
+    y -= 18; const d = duracionSet(ids); txt(M, y, 11, `${cs.length} canciones${d.musica ? ' - ' + fmtDur(d.total) + ' con cambios' : ''}`, 'F1');
+    y -= tam * 1.35;
+    cs.forEach((c, i) => {
+      txt(M, y, tam, `${i + 1}. ${c.titulo}`);
+      const extra = [c.tono && c.tono !== 'Original' ? c.tono : '', c.duracion].filter(Boolean).join('  ');
+      if (extra) { const s = Math.round(tam * 0.45); txt(W - M - ancho(extra, s), y + tam * 0.25, s, extra, 'F1'); }
+      y -= tam * 1.25;
+    });
+    const contenido = ops.join('\n');
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>`,
+      `<< /Length ${contenido.length} >>\nstream\n${contenido}\nendstream`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+    let pdf = '%PDF-1.4\n'; const offs = [];
+    objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    const bytes = new Uint8Array(pdf.length); for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
+    return new Blob([bytes], { type: 'application/pdf' });
+  }
+  async function compartirArchivo(blob, nombre, titulo) {
+    const FS = plugin('Filesystem'), SH = plugin('Share');
+    if (FS && SH) {
+      const w = await FS.writeFile({ path: nombre, data: await aBase64(blob), directory: 'CACHE' });
+      await SH.share({ title: titulo, files: [w.uri], dialogTitle: titulo }); return;
+    }
+    const file = new File([blob], nombre, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: titulo }); return; }
+    const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  }
+
+  /* ---------- QR de la banda ---------- */
+  const urlQR = (dato) => 'https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=16&color=0b1030&data=' + encodeURIComponent(dato);
+  function bloqueQR() {
+    const destinos = [['Ficha de la banda', urlFicha()]].concat(S.ficha.instagram ? [['Instagram', S.ficha.instagram]] : []);
+    const sel = S.qrDestino || 0; const [nom, url] = destinos[Math.min(sel, destinos.length - 1)];
+    if (!CFG.webPublica) return '';
+    return `<div class="section-label"><span>Código QR</span></div>
+      ${destinos.length > 1 ? `<div class="seg" style="margin-bottom:10px">${destinos.map(([n], i) => `<button class="${i === sel ? 'on' : ''}" data-qr="${i}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <div class="qr"><img src="${esc(urlQR(url))}" alt="Código QR: ${esc(nom)}"><small>${esc(url)}</small></div>
+      <button class="btn sec" style="margin-top:8px" data-url="${esc(urlQR(url))}">Abrir el QR para guardarlo o imprimirlo</button>`;
+  }
+
+  /* ---------- Cumpleaños ---------- */
+  function cumples() {
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    return Object.entries(S.cumples || {}).map(([nombre, dm]) => {
+      const m = String(dm).match(/^(\d{1,2})\/(\d{1,2})$/); if (!m) return null;
+      let d = new Date(hoy.getFullYear(), +m[2] - 1, +m[1]); if (d < hoy) d = new Date(hoy.getFullYear() + 1, +m[2] - 1, +m[1]);
+      return { nombre, fecha: d, dias: Math.round((d - hoy) / DIA) };
+    }).filter(Boolean).sort((a, b) => a.dias - b.dias);
+  }
+  function bloqueCumple() {
+    if (!respuestasOK() || !S.perfil.nombre) return '';
+    const mio = (S.cumples || {})[S.perfil.nombre] || '';
+    let [d, m] = mio.split('/');
+    if (S.cumTmp) { d = S.cumTmp.d ?? d; m = S.cumTmp.m ?? m; }
+    return `<div class="section-label"><span>Tu cumpleaños</span></div>
+      <div class="two"><select id="cum-d" class="inp"><option value="">Día</option>${Array.from({ length: 31 }, (_, i) => `<option ${+d === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
+        <select id="cum-m" class="inp"><option value="">Mes</option>${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].map((n, i) => `<option value="${i + 1}" ${+m === i + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <button class="btn sec" style="margin-top:8px" data-act="guardar-cumple">Guardar</button>
+      <p class="hint">Solo día y mes (sin año). La banda verá un 🎂 en el calendario y un aviso el día antes.</p>`;
+  }
+  const cumpleEn = (iso) => cumples().filter(c => isoDay(c.fecha) === iso);
+
+  /* ---------- Fotos del Drive en la Galería ---------- */
+  async function cargarMedios() {
+    if (!driveDirecto() || S.medios || S.cargandoMedios) return;
+    S.cargandoMedios = true;
+    try {
+      const u = `${CFG.driveScript}?clave=${encodeURIComponent(CFG.driveClave || '')}&medios=1&_t=${Date.now()}`;
+      const j = await fetch(u).then(r => r.json());
+      S.medios = j.ok ? (j.medios || []) : [];
+    } catch { S.medios = []; }
+    S.cargandoMedios = false; renderPanel();
+  }
+  function bloqueMediosDrive() {
+    if (!driveDirecto()) return '';
+    if (!S.medios) { setTimeout(cargarMedios, 0); return '<div class="section-label"><span>Del Drive</span></div><p class="empty-state">Cargando fotos…</p>'; }
+    if (!S.medios.length) return '';
+    return `<div class="section-label"><span>Del Drive</span><small>${S.medios.length} fotos y vídeos</small></div>
+      <div class="mgrid">${S.medios.map(f => `<button data-url="${esc(f.ver)}"><img loading="lazy" src="https://drive.google.com/thumbnail?id=${esc(f.id)}&sz=w300" alt="">${f.tipo.startsWith('video/') ? '<i>▶</i>' : ''}</button>`).join('')}</div>`;
   }
 
   /* ---------------- Edición del calendario ---------------- */
@@ -1290,6 +1577,11 @@
           if (antes > ahora) lista.push({ id: hashId(ev.id + 'h'), title: `${que} en 2 horas`, body: `A las ${ev.inicio}${donde}.`, schedule: { at: antes, allowWhileIdle: true } });
         }
       }
+      for (const c of cumples().filter(x => x.dias <= 60)) {
+        const vis = new Date(c.fecha); vis.setDate(vis.getDate() - 1); vis.setHours(hv, mv || 0, 0, 0);
+        const quien = c.nombre === S.perfil.nombre ? null : apodoDe(c.nombre);
+        if (quien && vis > ahora) lista.push({ id: hashId('cumple' + c.nombre + isoDay(c.fecha)), title: '🎂 Mañana es el cumple de ' + quien, body: '¡Que no se os olvide felicitarle!', schedule: { at: vis, allowWhileIdle: true } });
+      }
       if (lista.length) await LN.schedule({ notifications: lista.slice(0, 60) });
     } catch (e) { console.warn('Avisos', e); }
   }
@@ -1334,7 +1626,10 @@
       </header>`;
 
     const avisosArriba = (S.avisos || []).filter(a => a.fijado || (a.fecha && (Date.now() - toDate(a.fecha)) < 10 * 86400000)).slice(0, 2);
+    html += bannerVersion();
     if (avisosArriba.length) html += avisosArriba.map(tarjetaAviso).join('');
+    const cumpleCerca = cumples().filter(c => c.dias <= 1);
+    if (cumpleCerca.length) html += cumpleCerca.map(c => `<div class="aviso">🎂 ${c.dias === 0 ? '¡Hoy' : 'Mañana'} es el cumple de <b>${esc(apodoDe(c.nombre))}</b>${c.dias === 0 ? '!' : ''}</div>`).join('');
 
     if (prox) {
       const d = toDate(prox.fecha, prox.inicio);
@@ -1394,11 +1689,13 @@
         evs.some(e => e.tipo === 'concierto') ? 'has-gig' : evs.length ? 'has-rehearsal' : ''
       ].filter(Boolean).join(' ');
       const dots = evs.length ? `<span class="dots">${evs.slice(0, 3).map(e => `<i class="${e.tipo === 'concierto' ? 'gig' : ''}"></i>`).join('')}</span>` : '';
-      cells += `<button class="${cls}" data-day="${k}">${d.getDate()}${dots}</button>`;
+      cells += `<button class="${cls}" data-day="${k}">${d.getDate()}${dots}${cumpleEn(k).length ? '<span class="tarta">🎂</span>' : ''}</button>`;
       if (i >= 34 && d.getMonth() !== mo && (i + 1) % 7 === 0) break;
     }
 
     const lista = S.diaSel ? (porDia[S.diaSel] || []) : futuros();
+    const cumplesDia = S.diaSel ? cumpleEn(S.diaSel) : [];
+    const proxCumples = cumples().filter(c => c.dias <= 45);
     const titulo = S.diaSel ? cap1(fmt(toDate(S.diaSel), { weekday: 'long', day: 'numeric', month: 'long' })) : 'Próximas fechas';
 
     return `
@@ -1410,6 +1707,8 @@
       </div>
       <div class="grid">${cells}</div>
       <div class="legend"><span>Ensayo</span><span class="g">Concierto</span></div>
+      ${cumplesDia.length ? cumplesDia.map(c => `<div class="aviso" style="margin-top:10px">🎂 Cumpleaños de <b>${esc(apodoDe(c.nombre))}</b></div>`).join('') : ''}
+      ${!S.diaSel && proxCumples.length ? `<p class="hint">🎂 ${proxCumples.map(c => `${esc(apodoDe(c.nombre))} ${c.dias === 0 ? 'hoy' : c.dias === 1 ? 'mañana' : 'en ' + c.dias + ' días'}`).join(' · ')}</p>` : ''}
       <div class="section-label"><span>${esc(titulo)}</span>${S.diaSel ? '<small><button data-act="clear-day" style="color:var(--accent)">Ver todas</button></small>' : ''}</div>
       ${lista.length ? lista.map(tarjetaEvento).join('') : `<p class="empty-state">${S.diaSel ? 'Nada este día.' : 'No hay fechas próximas.'}</p>`}`;
   }
@@ -1438,6 +1737,7 @@
       <div class="section-label"><span>¿Quién eres?</span></div>
       <div class="members">${miembros}</div>
       ${bloqueFotoPerfil()}
+      ${bloqueCumple()}
       <div class="section-label"><span>Tu instrumento</span></div>
       <div class="seg">${INSTR.map(i => `<button class="${S.perfil.inst === i.id ? 'on' : ''}" data-inst="${i.id}">${i.label}</button>`).join('')}</div>
       <p class="hint">En cada canción verás primero los tutoriales y pistas de tu instrumento.</p>
@@ -1577,6 +1877,7 @@
       ${bloqueChecklist(e)}
       <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.setlistApp ? 'ordenado desde la app · ' : ''}${e.cancionesTexto.length || ''}</small></div>
       ${esAdmin() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
+      <div class="btns2" style="margin-bottom:10px"><button class="btn" data-act="escenario">🎤 Modo escenario</button><button class="btn sec" data-act="pdf-setlist">📄 Setlist en PDF</button></div>
       ${lista ? `<ul class="songs">${lista}</ul>` : '<p class="empty-state">Sin canciones asignadas: repasad todo el setlist.</p>'}
     </div>`;
   }
@@ -1625,6 +1926,12 @@
     });
   }
 
+  document.getElementById('pick-drive').addEventListener('change', async (e) => {
+    const fs = e.target.files ? [...e.target.files] : []; e.target.value = '';
+    if (!fs.length) return;
+    try { await driveSubir(fs); driveAbrir(S.drive?.actual || ''); } catch (err) { toast('No se pudo subir: ' + err.message); }
+  });
+
   document.getElementById('pick-avatar').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0]; e.target.value = '';
     if (!file) return;
@@ -1672,6 +1979,12 @@
     let html = '';
     if (det && det.tipo === 'cancion') { const c = cancion(det.id); if (c) html = detalleCancion(c); }
     if (det && det.tipo === 'evento') { const e = evento(det.id); if (e) html = detalleEvento(e); }
+    if (det && det.tipo === 'escenario') {
+      if (p.classList.contains('open') && p.dataset.key === 'escenario') return;
+      p.dataset.key = 'escenario'; p.classList.add('open', 'negro'); p.setAttribute('aria-hidden', 'false'); pintarEscenario();
+      return;
+    }
+    p.classList.remove('negro');
     if (det && det.tipo === 'letra') {
       const c = cancion(det.id); if (!c) return;
       if (p.classList.contains('open') && p.dataset.key === 'letra' + det.id) return;
@@ -1742,6 +2055,8 @@
 
   /* ---------------- Eventos de interfaz ---------------- */
   document.addEventListener('click', (ev) => {
+    const zona = ev.target.closest('.esc-cancion');
+    if (zona && !ev.target.closest('button') && !zona.querySelector('.esc-letra')) { const e = evento(Esc.ev); const n = e ? (e.canciones.length || S.data.canciones.length) : 0; if (Esc.i < n) { Esc.i++; pintarEscenario(); } return; }
     const el = ev.target.closest('button, [data-url]');
     if (!el) return;
     const d = el.dataset;
@@ -1771,6 +2086,14 @@
     if (d.mv) { const i = +d.mv, j = i + (+d.d), ids = S.editSet.ids; if (j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; refrescarEditor(); } return; }
     if (d.quitar) { S.editSet.ids.splice(+d.quitar, 1); renderPanel(); return; }
     if (d.anadir) { S.editSet.ids.push(d.anadir); renderPanel(); return; }
+    if (d.dcarp) { S.drive = { ...(S.drive || {}), confirmar: '' }; driveAbrir(d.dcarp); return; }
+    if (d.dborrar) {
+      if ((S.drive || {}).confirmar !== d.dborrar) { S.drive.confirmar = d.dborrar; renderPanel(); return; }
+      S.drive.confirmar = ''; toast('Borrando…');
+      drivePost({ accion: 'borrar', id: d.dborrar }).then(() => { toast('Enviado a la papelera'); driveAbrir(S.drive.actual); }).catch(e => toast('No se pudo borrar: ' + e.message));
+      return;
+    }
+    if (d.qr) { S.qrDestino = +d.qr; renderPanel(); return; }
     if (d.sec) { abrirDetalle('seccion', d.sec); return; }
     if (d.prog) {
       const c = S.detalle && cancion(S.detalle.id);
@@ -1873,6 +2196,66 @@
           .catch(err => toast(err.name === 'NotAllowedError' ? 'Necesito permiso para usar el micro' : 'No se pudo grabar: ' + err.message));
         break;
       case 'rec-compartir': compartirGrabacion().catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo compartir: ' + (err.message || err)); }); break;
+      case 'escenario': { const e = S.detalle && evento(S.detalle.id); if (e) abrirEscenario(e); break; }
+      case 'esc-sig': { const e = evento(Esc.ev); const n = e ? (e.canciones.length || S.data.canciones.length) : 0; if (Esc.i < n) { Esc.i++; pintarEscenario(); } break; }
+      case 'esc-ant': if (Esc.i > 0) { Esc.i--; pintarEscenario(); } break;
+      case 'esc-reloj':
+        if (Esc.t0) { Esc.t0 = 0; clearInterval(Esc.timer); }
+        else { Esc.t0 = Date.now(); clearInterval(Esc.timer); Esc.timer = setInterval(() => { const r = document.getElementById('esc-reloj'); if (r) r.textContent = fmtDur((Date.now() - Esc.t0) / 1000); }, 1000); }
+        pintarEscenario(); break;
+      case 'pdf-setlist': { const e = S.detalle && evento(S.detalle.id); if (e) compartirArchivo(pdfSetlist(e), `Setlist-Resakon-${e.fecha}.pdf`, 'Setlist').catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo crear el PDF: ' + (err.message || err)); }); break; }
+      case 'enc-nueva': S.nuevaEnc = { titulo: '', opciones: [{ fecha: '', inicio: '17:00' }, { fecha: '', inicio: '17:00' }] }; renderPanel(); break;
+      case 'enc-mas': leerNuevaEnc(); S.nuevaEnc.opciones.push({ fecha: '', inicio: '17:00' }); renderPanel(); break;
+      case 'enc-crear': {
+        leerNuevaEnc(); const n = S.nuevaEnc; const ops = n.opciones.filter(o => o.fecha);
+        if (ops.length < 2) { toast('Pon al menos dos fechas'); break; }
+        const id = 'enc-' + Date.now().toString(36);
+        enviarRespuesta({ tipo: 'encuesta', ensayo: id, detalle: JSON.stringify({ titulo: n.titulo || 'Ensayo', opciones: ops }) })
+          .then(() => { S.nuevaEnc = null; toast('Votación publicada'); renderPanel(); }).catch(err => toast('No se pudo publicar: ' + err.message));
+        break;
+      }
+      case 'guardar-disp': {
+        const id = el.dataset.enc;
+        const sel = [...document.querySelectorAll(`[data-disp="${id}"]`)].filter(i => i.checked).map(i => i.dataset.op).join(',');
+        enviarRespuesta({ tipo: 'disp', ensayo: id, detalle: sel }).then(() => { toast('Tus días guardados'); renderPanel(); }).catch(err => toast('No se pudo guardar: ' + err.message));
+        break;
+      }
+      case 'cerrar-enc': {
+        const enc = encuestas().find(x => x.id === el.dataset.enc); if (!enc) break;
+        enviarRespuesta({ tipo: 'encuesta', ensayo: enc.id, detalle: JSON.stringify({ titulo: enc.titulo, opciones: enc.opciones, cerrada: true }) })
+          .then(() => { toast('Votación cerrada'); renderPanel(); }).catch(err => toast('No se pudo cerrar: ' + err.message));
+        break;
+      }
+      case 'copiar-enc': {
+        const enc = encuestas().find(x => x.id === el.dataset.enc); if (!enc) break;
+        const disp = (S.disp || {})[enc.id] || {};
+        const votos = enc.opciones.map((_, i) => Object.values(disp).filter(r => String(r.detalle).split(',').includes(String(i))).length);
+        const o = enc.opciones[votos.indexOf(Math.max(...votos))];
+        const fila = [aDMY(o.fecha), o.inicio || '', o.fin || '', 'Ensayo', ''].join('\t');
+        (navigator.clipboard ? navigator.clipboard.writeText(fila) : Promise.reject()).then(() => toast('Copiado: pégalo en una fila nueva de Ensayos')).catch(() => prompt('Copia esto:', fila));
+        break;
+      }
+      case 'guardar-cumple': {
+        const dd = document.getElementById('cum-d')?.value || S.cumTmp?.d, mm = document.getElementById('cum-m')?.value || S.cumTmp?.m;
+        const val = dd && mm ? `${dd}/${mm}` : '';
+        enviarRespuesta({ tipo: 'cumple', detalle: val }).then(() => { S.cumTmp = null; toast(val ? 'Cumpleaños guardado 🎂' : 'Cumpleaños quitado'); render(); programarAvisos(); }).catch(err => toast('No se pudo guardar: ' + err.message));
+        break;
+      }
+      case 'drive-subir': document.getElementById('pick-drive').click(); break;
+      case 'drive-recargar': driveAbrir((S.drive || {}).actual || ''); break;
+      case 'drive-nueva': S.drive = { ...(S.drive || {}), nueva: !(S.drive || {}).nueva }; renderPanel(); break;
+      case 'drive-crear': {
+        const n = (document.getElementById('drive-nombre')?.value || '').trim(); if (!n) { toast('Pon un nombre'); break; }
+        S.drive.nueva = false; toast('Creando carpeta…');
+        drivePost({ accion: 'carpeta', carpeta: S.drive.actual || '', nombreCarpeta: n }).then(() => driveAbrir(S.drive.actual)).catch(e => toast('No se pudo crear: ' + e.message));
+        break;
+      }
+      case 'rec-drive': {
+        if (!Rec.blob) break;
+        const f = new File([Rec.blob], nombreGrabacion(), { type: Rec.blob.type });
+        driveSubir([f], 'Grabaciones').catch(e => toast('No se pudo subir: ' + e.message));
+        break;
+      }
       case 'drive-vista': S.vistaDrive = (S.vistaDrive || 'list') === 'list' ? 'grid' : 'list'; renderPanel(); break;
       case 'av-foto': document.getElementById('pick-avatar').click(); break;
       case 'av-iconos': S.verIconos = !S.verIconos; render(); break;
@@ -1946,6 +2329,7 @@
 
   document.addEventListener('change', (ev) => {
     const t = ev.target;
+    if (t.id === 'cum-d' || t.id === 'cum-m') { S.cumTmp = { ...(S.cumTmp || {}), [t.id.slice(-1)]: t.value }; return; }
     if (!t.dataset || !t.dataset.check) return;
     const e = S.detalle && evento(S.detalle.id); if (!e) return;
     const k = 'check:' + claveEv(e);
@@ -1978,6 +2362,7 @@
   procesarRespuestas();
   render();
   cargar(false);
+  setTimeout(comprobarVersion, 3000);
 
   // Ganchos para pruebas
   window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet };

@@ -33,6 +33,11 @@ window.RESAKON_CONFIG = {
   // Carpeta de Google Drive de la banda (tiene que estar compartida con «Cualquier persona con el enlace»)
   drive: 'https://drive.google.com/drive/folders/1l6PqUzJRLSLORbRiYveVjLl8G8nNKBfo?usp=drive_link',
 
+  // Drive directo desde la app: dirección del script «puente» (termina en /exec) y su clave.
+  // Si driveScript está vacío, la app solo enseña la carpeta (sin subir ni borrar).
+  driveScript: '',
+  driveClave: 'resakon-2026',
+
   // Web pública (GitHub Pages). La ficha de la banda queda en <webPublica>ficha.html
   webPublica: 'https://secr-ubw.github.io/Resakon/',
 
@@ -42,6 +47,9 @@ window.RESAKON_CONFIG = {
   // Enlace PRERRELLENADO del formulario de Google de la banda (ver LEEME).
   // Cada campo se rellena con su propio nombre: nombre, tipo, ensayo, respuesta, detalle.
   formulario: 'https://docs.google.com/forms/d/e/1FAIpQLSfQb2hrIK2k_hlkDxAliUlNgXVfwG9FKpPfF8oAfe_ienGLgA/viewform?usp=pp_url&entry.1102245374=nombre&entry.1260357567=Tipo&entry.759587551=ensayo&entry.408559203=Respuesta&entry.744854088=detalle',
+
+  // Repositorio de GitHub (para avisar de versiones nuevas de la APK)
+  repo: 'secr-ubw/Resakon',
 
   // Quién puede ordenar el setlist desde la app
   admin: 'Samuel',
