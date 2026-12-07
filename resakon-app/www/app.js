@@ -143,7 +143,8 @@
         bpm: String(c.bpm || c.tempo || '').trim(),
         duracion: String(c.duracion || '').trim(),
         estado: String(c.estado || c.etiqueta || '').trim(),
-        explicacion: String(c.explicacion || c.notas || '').trim()
+        explicacion: String(c.explicacion || c.notas || '').trim(),
+        letra: String(c.letra || c.acordes || '').replace(/\r/g, '')
       }))
       .filter(c => c.titulo)
       .sort((a, b) => a.orden - b.orden)
@@ -189,7 +190,8 @@
         canciones: refs.map(buscarCancion).filter(Boolean).map(c => c.id),
         cancionesTexto: refs,
         notas: String(e.notas || '').trim(),
-        minutos: parseInt(e.minutos || e.tiempo || e.minutos_set, 10) || 0
+        minutos: parseInt(e.minutos || e.tiempo || e.minutos_set, 10) || 0,
+        tareas: String(e.tareas || '').split(/[;\n]/).map(x => x.trim()).filter(Boolean)
       };
     }).filter(Boolean).sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
 
@@ -226,6 +228,7 @@
     if (t('orden', 'titulo')) return 'canciones';
     if (t('cancion', 'instrumento')) return 'recursos';
     if (t('fecha', 'inicio') && (k.includes('lugar') || k.includes('fin'))) return 'eventos';
+    if (t('canal', 'fuente')) return 'rider';
     if (t('importe')) return 'caja';
     if (t('campo', 'valor')) return 'ficha';
     if (t('propuesto_por') || t('artista', 'estado')) return 'propuestas';
@@ -260,7 +263,7 @@
       if (!encontradas.has('canciones') || !encontradas.has('eventos')) {
         throw new Error(`no encuentro la pestaña ${!encontradas.has('canciones') ? 'Canciones' : 'Ensayos'}${fallos.length ? ' (' + fallos[0] + ')' : ' entre los enlaces'}`);
       }
-      for (const k of ['recursos', 'respuestas', 'avisos', 'caja', 'galeria', 'ficha', 'propuestas']) {
+      for (const k of ['recursos', 'respuestas', 'avisos', 'caja', 'galeria', 'ficha', 'propuestas', 'rider']) {
         if (!encontradas.has(k)) raw[k] = previaExtra[k] || [];
       }
       // Google tarda unos minutos en publicar los cambios: justo después de editar
@@ -274,6 +277,7 @@
       S.actualizado = Date.now();
       store.set('cache', { raw, t: S.actualizado });
       S.ultimoError = fallos.length ? fallos.join(' · ') : '';
+      try { comprobarNovedades(); } catch (e) { console.warn(e); }
       if (manual) toast(fallos.length ? 'Actualizado (alguna pestaña no cargó)' : 'Actualizado');
     } catch (err) {
       S.ultimoError = err.message;
@@ -319,16 +323,24 @@
       respuesta: norm(r.respuesta), detalle: String(r.detalle || '')
     }));
     const locales = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {};
     for (const r of [...filas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'progreso' && r.ensayo) (progreso[r.ensayo] = progreso[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'voto' && r.ensayo) (votos[r.ensayo] = votos[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'foto') fotos[r.nombre] = r.detalle;
+      if (r.tipo === 'setlist' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) setlists[r.ensayo] = r;
+      if (r.tipo === 'tarea' && r.ensayo) ((tareas[r.ensayo] = tareas[r.ensayo] || {})[r.respuesta] = r);
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas;
+    // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
+    const pracHoja = filas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
+    const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
+      .filter(l => !pracHoja.some(h => h.nombre === l.nombre && h.cancion === l.cancion && h.min === l.min && Math.abs(h.t - l.t) < 10 * 60000));
+    S.practica = [...pracHoja, ...pracLocal].filter(p => p.nombre && p.min > 0);
+    aplicarSetlists();
     procesarExtras();
     S.equipo = { ...(DEF.equipo || {}), ...equipo };
   }
@@ -667,9 +679,10 @@
       <p class="hint" style="margin-top:0">Página para pasar a salas, festivales u otros grupos: bio, miembros, redes y próximos conciertos (sin ensayos).</p>
       ${CFG.webPublica ? `<div class="btns2" style="margin:12px 0"><button class="btn" data-act="compartir-ficha">Compartir enlace</button><button class="btn sec" data-url="${esc(urlFicha())}">Abrir</button></div>
         <p class="hint">${esc(urlFicha())}</p>` : '<p class="hint">Falta poner la dirección de GitHub Pages en config.js (webPublica).</p>'}
+      ${bloqueRider()}
       <div class="section-label"><span>Lo que se ve</span></div>
       <div class="notes ${f.bio ? '' : 'empty'}">${esc(f.bio || 'Sin bio: escríbela en la hoja, pestaña Ficha.')}</div>
-      <div class="att-list" style="margin-top:10px">${Object.entries(f).filter(([k]) => k !== 'bio').map(([k, v]) => `<div class="att"><span><small>${esc(cap1(k.replace(/_/g, ' ')))}</small></span><span class="att-r">${esc(v)}</span></div>`).join('')}</div>`;
+      <div class="att-list" style="margin-top:10px">${Object.entries(f).filter(([k]) => k !== 'bio' && !k.startsWith('rider')).map(([k, v]) => `<div class="att"><span><small>${esc(cap1(k.replace(/_/g, ' ')))}</small></span><span class="att-r">${esc(v)}</span></div>`).join('')}</div>`;
   }
 
   /* ---------- Metrónomo ---------- */
@@ -790,6 +803,20 @@
       <p class="hint">Afinación estándar (La = 440 Hz). Funciona mejor cerca del ampli o de la guitarra acústica, sin ruido alrededor.</p>`;
   }
 
+  /* ---------- Drive de la banda ---------- */
+  const idDrive = () => { const m = String(CFG.drive || '').match(/folders\/([A-Za-z0-9_-]+)/) || String(CFG.drive || '').match(/[?&]id=([A-Za-z0-9_-]+)/); return m ? m[1] : ''; };
+  function seccionDrive() {
+    const id = idDrive();
+    if (!id) return '<h1 class="h-title">Drive</h1><p class="hint">Falta poner el enlace de la carpeta en config.js (drive).</p>';
+    const vista = S.vistaDrive || 'list';
+    return `<h1 class="h-title" style="margin:6px 0 4px">Drive</h1>
+      <p class="hint" style="margin-top:0">La carpeta compartida de la banda. Para subir cosas, ábrela en la app de Drive.</p>
+      <div class="btns2" style="margin:12px 0"><button class="btn" data-url="${esc('https://drive.google.com/drive/folders/' + id)}">Abrir en Drive</button>
+        <button class="btn sec" data-act="drive-vista">${vista === 'list' ? 'Ver en cuadrícula' : 'Ver en lista'}</button></div>
+      <div class="drive-frame"><iframe src="https://drive.google.com/embeddedfolderview?id=${esc(id)}#${vista}" title="Drive de Resakon" loading="lazy"></iframe></div>
+      <p class="hint">Si sale vacío o pide permiso, la carpeta no está compartida con «Cualquier persona con el enlace». Recuerda que, así compartida, puede verla cualquiera que tenga el enlace.</p>`;
+  }
+
   /* ---------- Pestaña Banda ---------- */
   function vistaBanda() {
     const ms = CFG.miembros || [];
@@ -806,24 +833,344 @@
         ${tile('progreso', 'Me la sé', `${prog}% del setlist dominado`, '✅')}
         ${tile('votos', 'Votaciones', abiertas ? `${abiertas} abiertas` : 'Ninguna abierta', '🗳️')}
         ${tile('caja', 'Caja', euros(saldo), '💶')}
+        ${tile('practica', 'Práctica', (() => { const m = (S.practica || []).filter(p => p.t >= inicioSemana()).reduce((t, p) => t + p.min, 0); return m ? `${m} min esta semana` : 'Nadie esta semana'; })(), '💪')}
+        ${tile('estadisticas', 'Asistencia', 'Quién viene más', '📊')}
         ${tile('galeria', 'Galería', `${S.galeria.length} enlaces`, '📸')}
+        ${idDrive() ? tile('drive', 'Drive', 'Carpeta de la banda', '📁') : ''}
         ${tile('ficha', 'Ficha pública', 'Para salas y redes', '🪪')}
         ${tile('avisos', 'Tablón', `${S.avisos.length} avisos`, '📌')}
       </div>
       <div class="section-label"><span>Herramientas</span></div>
       <div class="tiles">
         ${tile('afinador', 'Afinador', 'Guitarra y bajo', '🎸')}
+        ${tile('grabadora', 'Grabadora', grabando() ? 'Grabando…' : 'Graba el ensayo', '🎙️')}
         ${tile('metronomo', 'Metrónomo', 'Con tap tempo', '⏱️')}
       </div>`;
   }
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'afinador' ? seccionAfinador()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
-  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); }
+  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); }
+
+  /* ================= TANDA 3: setlist, letras, práctica, grabadora, estadísticas, tareas, rider, novedades ================= */
+  const esAdmin = () => !!S.perfil.nombre && S.perfil.nombre === (CFG.admin || 'Samuel');
+  const DIA = 86400000;
+
+  /* ---------- Setlist guardado desde la app (formulario) ---------- */
+  function aplicarSetlists() {
+    const sl = S.setlists || {};
+    (S.data.eventos || []).forEach(e => {
+      const x = sl[claveEv(e)];
+      if (!x) return;
+      const titulos = String(x.detalle || '').split(';').map(t => t.trim()).filter(Boolean);
+      e.cancionesTexto = titulos;
+      e.canciones = titulos.map(t => (S.data.canciones.find(c => c.id === slug(t)) || {}).id).filter(Boolean);
+      e.setlistApp = true;
+    });
+  }
+
+  function abrirEditorSetlist(e) {
+    S.editSet = { ev: e.id, ids: (e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id)).slice() };
+    abrirDetalle('setlist', e.id);
+  }
+  function listaEditorHTML() {
+    const ids = S.editSet.ids;
+    return ids.map((id, i) => { const c = cancion(id); if (!c) return '';
+      return `<li class="set-row" data-i="${i}"><span class="handle" data-handle="${i}">☰</span>
+        <span class="set-t"><b>${i + 1}. ${esc(c.titulo)}</b><small>${esc(c.artista)}${c.duracion ? ' · ' + esc(c.duracion) : ''}</small></span>
+        <button class="mini" data-mv="${i}" data-d="-1" aria-label="Subir">▲</button><button class="mini" data-mv="${i}" data-d="1" aria-label="Bajar">▼</button><button class="mini" data-quitar="${i}" aria-label="Quitar">✕</button></li>`; }).join('');
+  }
+  function resumenEditor() {
+    const e = evento(S.editSet.ev); if (!e) return '';
+    return bloqueDuracion({ ...e, canciones: S.editSet.ids.length ? S.editSet.ids : ['__nada'] });
+  }
+  function editorSetlist() {
+    const e = evento(S.editSet.ev); if (!e) return '';
+    const fuera = S.data.canciones.filter(c => !S.editSet.ids.includes(c.id));
+    return `<div class="panel-inner">
+      <button class="back" data-act="close">${svg('back')} Volver</button>
+      <h1 class="h-title" style="margin:6px 0 4px">Armar setlist</h1>
+      <p class="hint" style="margin-top:0">${esc(e.tipoLabel)} · ${esc(cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'long' })))}. Arrastra con ☰ o usa las flechas.</p>
+      <div id="set-resumen">${resumenEditor()}</div>
+      <div class="section-label"><span>Orden</span><small>${S.editSet.ids.length} canciones</small></div>
+      <ul class="set-list" id="set-lista">${listaEditorHTML()}</ul>
+      ${fuera.length ? `<div class="section-label"><span>Añadir</span></div><div class="chips">${fuera.map(c => `<button class="chip" data-anadir="${esc(c.id)}">+ ${esc(c.titulo)}</button>`).join('')}</div>` : ''}
+      <div class="btns2" style="margin-top:16px"><button class="btn" data-act="guardar-setlist">${S.guardando ? 'Guardando…' : 'Guardar setlist'}</button><button class="btn sec" data-act="copiar-setlist">Copiar para la hoja</button></div>
+      <p class="hint">«Guardar» lo cambia en la app para toda la banda. «Copiar» te lo deja listo para pegar en la columna canciones de la hoja.</p>
+    </div>`;
+  }
+  function refrescarEditor() {
+    const l = document.getElementById('set-lista'); if (l) l.innerHTML = listaEditorHTML();
+    const r = document.getElementById('set-resumen'); if (r) r.innerHTML = resumenEditor();
+  }
+  // Arrastrar con el dedo (o el ratón) desde el ☰
+  let arrastre = null;
+  document.addEventListener('pointerdown', (ev) => {
+    const h = ev.target.closest('[data-handle]'); if (!h || !S.editSet) return;
+    ev.preventDefault();
+    arrastre = { desde: +h.dataset.handle };
+    h.closest('.set-row').classList.add('drag');
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!arrastre) return;
+    const filas = [...document.querySelectorAll('#set-lista .set-row')];
+    const sobre = filas.findIndex(f => { const r = f.getBoundingClientRect(); return ev.clientY >= r.top && ev.clientY <= r.bottom; });
+    if (sobre >= 0 && sobre !== arrastre.desde) {
+      const ids = S.editSet.ids; const [x] = ids.splice(arrastre.desde, 1); ids.splice(sobre, 0, x);
+      arrastre.desde = sobre; refrescarEditor();
+      const f = document.querySelectorAll('#set-lista .set-row')[sobre]; if (f) f.classList.add('drag');
+    }
+  });
+  document.addEventListener('pointerup', () => { if (!arrastre) return; arrastre = null; refrescarEditor(); });
+
+  /* ---------- Letras y acordes ---------- */
+  const NOTAS_S = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const BEMOL = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#', Cb: 'B', Fb: 'E' };
+  const RE_ACORDE = /^([A-G](?:#|b)?)((?:maj|min|m|dim|aug|sus|add|M)?\d*(?:sus\d|add\d|maj\d|b5|#5|b9|#9|#11|b13)*)(?:\/([A-G](?:#|b)?))?$/;
+  function transponer(ac, n) {
+    if (!n) return ac;
+    const m = ac.match(RE_ACORDE); if (!m) return ac;
+    const sube = (r) => { const b = BEMOL[r] || r; const i = NOTAS_S.indexOf(b); return i < 0 ? r : NOTAS_S[(i + n + 120) % 12]; };
+    return sube(m[1]) + m[2] + (m[3] ? '/' + sube(m[3]) : '');
+  }
+  function letraHTML(txt, semis) {
+    return String(txt || '').split(/\r?\n/).map(linea => {
+      const toks = linea.trim().split(/\s+/).filter(Boolean);
+      if (toks.length && toks.every(t => RE_ACORDE.test(t))) {
+        return `<div class="l-acordes">${esc(linea.replace(/\S+/g, t => transponer(t, semis)))}</div>`;
+      }
+      const conInline = esc(linea).replace(/\[([^\]]+)\]/g, (_, a) => `<b class="ac">${esc(transponer(a, semis))}</b>`);
+      return `<div class="l-texto">${conInline || '&nbsp;'}</div>`;
+    }).join('');
+  }
+  const Letra = { on: false, raf: 0, vel: 0, ult: 0, acum: 0 };
+  function letraPanel(c) {
+    const semis = S.semis || 0, tam = S.tamLetra || 18;
+    return `<div class="panel-inner letra-wrap">
+      <button class="back" data-act="close">${svg('back')} Volver</button>
+      <h1 class="h-title" style="margin:6px 0 2px">${esc(c.titulo)}</h1>
+      <div class="hint" style="margin:0 0 12px">${esc(c.artista)}${c.tono ? ' · Tono ' + esc(c.tono) : ''}${semis ? ` · transportada ${semis > 0 ? '+' : ''}${semis}` : ''}</div>
+      <div class="letra" style="font-size:${tam}px">${letraHTML(c.letra, semis)}</div>
+      <div style="height:60vh"></div>
+      <div class="letra-bar">
+        <button data-act="letra-play">${Letra.on ? '⏸' : '▶'}</button>
+        <button data-act="letra-lento">🐢</button><button data-act="letra-rapido">🐇</button>
+        <button data-act="letra-menos">A−</button><button data-act="letra-mas">A+</button>
+        <button data-act="semi-menos">♭</button><button data-act="semi-mas">♯</button>
+      </div>
+    </div>`;
+  }
+  function letraVelBase(c) {
+    const p = document.getElementById('panel');
+    const recorrido = Math.max(200, p.scrollHeight - p.clientHeight * 1.6);
+    return recorrido / (durSeg(c.duracion) || 210);
+  }
+  function letraPlay(c) {
+    const p = document.getElementById('panel');
+    if (Letra.on) { Letra.on = false; cancelAnimationFrame(Letra.raf); return; }
+    Letra.on = true; if (!Letra.vel) Letra.vel = letraVelBase(c); Letra.ult = 0; Letra.acum = 0;
+    const paso = (t) => {
+      if (!Letra.on) return;
+      if (Letra.ult) { Letra.acum += (t - Letra.ult) / 1000 * Letra.vel; const px = Math.floor(Letra.acum); if (px) { p.scrollTop += px; Letra.acum -= px; } }
+      Letra.ult = t;
+      if (p.scrollTop + p.clientHeight >= p.scrollHeight - 2) { Letra.on = false; const b = document.querySelector('[data-act="letra-play"]'); if (b) b.textContent = '▶'; return; }
+      Letra.raf = requestAnimationFrame(paso);
+    };
+    Letra.raf = requestAnimationFrame(paso);
+  }
+  function pararLetra() { Letra.on = false; Letra.vel = 0; cancelAnimationFrame(Letra.raf); }
+  function bloqueLetra(c) {
+    const q = encodeURIComponent(`${c.titulo} ${c.artista}`);
+    return `<div class="section-label"><span>Letra y acordes</span></div>
+      ${c.letra ? `<button class="btn" data-act="ver-letra">📜 Abrir letra y acordes</button>`
+        : `<p class="hint" style="margin-top:0">Aún no está en la hoja (columna «letra» de Canciones). Mientras tanto:</p>
+          ${linkBtn('https://www.ultimate-guitar.com/search.php?search_type=title&value=' + q, 'Buscar en Ultimate Guitar', 'Acordes y tablaturas', 'search', true)}
+          ${linkBtn('https://www.cifraclub.com/?q=' + q, 'Buscar en Cifra Club', 'Acordes con letra', 'search', true)}`}`;
+  }
+
+  /* ---------- Registro de práctica ---------- */
+  function bloquePractica(c) {
+    if (!respuestasOK() || !S.perfil.nombre) return '';
+    const mias = (S.practica || []).filter(p => p.nombre === S.perfil.nombre && p.cancion === c.id);
+    const total = mias.reduce((t, p) => t + p.min, 0);
+    return `<div class="section-label"><span>Apuntar práctica</span><small>${total ? `Llevas ${total} min con esta` : ''}</small></div>
+      <div class="rsvp cuatro">${[15, 30, 45, 60].map(m => `<button data-prac="${m}">${m} min</button>`).join('')}</div>`;
+  }
+  const inicioSemana = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getTime(); };
+  function racha(nombre) {
+    const dias = new Set((S.practica || []).filter(p => p.nombre === nombre).map(p => isoDay(new Date(p.t))));
+    let n = 0; const d = new Date();
+    if (!dias.has(isoDay(d))) d.setDate(d.getDate() - 1);           // si hoy aún no, cuenta desde ayer
+    while (dias.has(isoDay(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function seccionPractica() {
+    const ms = CFG.miembros || [];
+    const desde = inicioSemana();
+    const semana = ms.map(m => ({ m, min: (S.practica || []).filter(p => p.nombre === m.nombre && p.t >= desde).reduce((t, p) => t + p.min, 0), racha: racha(m.nombre) }))
+      .sort((a, b) => b.min - a.min);
+    const max = Math.max(60, ...semana.map(x => x.min));
+    const ultimas = (S.practica || []).slice().sort((a, b) => b.t - a.t).slice(0, 12);
+    return `<h1 class="h-title" style="margin:6px 0 4px">Práctica</h1>
+      <p class="hint" style="margin-top:0">Se apunta desde cada canción («Apuntar práctica»). Semana desde el lunes.</p>
+      <div class="section-label"><span>Esta semana</span></div>
+      <div class="att-list">${semana.map(x => `<div class="att"><span class="att-p">${avatar(x.m.nombre)}<span><b>${esc(x.m.apodo || x.m.nombre)}</b><small>${x.racha ? `🔥 ${x.racha === 1 ? '1 día' : x.racha + ' días seguidos'}` : 'Sin racha'}</small></span></span>
+        <span class="att-r" style="min-width:42%"><b>${x.min} min</b><span class="bar" style="width:100%"><i style="width:${x.min / max * 100}%"></i></span></span></div>`).join('')}</div>
+      <div class="section-label"><span>Últimas prácticas</span></div>
+      ${ultimas.length ? `<div class="att-list">${ultimas.map(p => { const c = cancion(p.cancion);
+        return `<div class="att"><span class="att-p">${avatar(p.nombre, 28)}<span><b>${esc(apodoDe(p.nombre))}</b><small>${esc(c ? c.titulo : 'General')}</small></span></span><span class="att-r"><b>${p.min} min</b><small>${esc(fmt(new Date(p.t), { day: 'numeric', month: 'short' }))}</small></span></div>`; }).join('')}</div>`
+        : '<p class="empty-state">Nadie ha apuntado práctica todavía.</p>'}`;
+  }
+
+  /* ---------- Grabadora ---------- */
+  const Rec = { mr: null, stream: null, partes: [], t0: 0, timer: 0, blob: null, url: '', tipo: '' };
+  async function grabarEmpezar() {
+    if (!window.MediaRecorder) throw new Error('Este móvil no permite grabar desde aquí');
+    Rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const tipos = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'];
+    Rec.tipo = tipos.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    Rec.mr = new MediaRecorder(Rec.stream, Rec.tipo ? { mimeType: Rec.tipo, audioBitsPerSecond: 96000 } : undefined);
+    Rec.partes = [];
+    Rec.mr.ondataavailable = (e) => { if (e.data && e.data.size) Rec.partes.push(e.data); };
+    Rec.mr.onstop = () => {
+      Rec.blob = new Blob(Rec.partes, { type: Rec.mr.mimeType || Rec.tipo || 'audio/webm' });
+      if (Rec.url) URL.revokeObjectURL(Rec.url);
+      Rec.url = URL.createObjectURL(Rec.blob);
+      Rec.stream.getTracks().forEach(t => t.stop());
+      const pn = document.getElementById('panel'); pn.dataset.key = ''; renderPanel();
+    };
+    Rec.mr.start(1000); Rec.t0 = Date.now();
+    clearInterval(Rec.timer);
+    Rec.timer = setInterval(() => { const el = document.getElementById('rec-t'); if (el) el.textContent = fmtDur((Date.now() - Rec.t0) / 1000); }, 500);
+  }
+  function grabarParar() { clearInterval(Rec.timer); if (Rec.mr && Rec.mr.state !== 'inactive') Rec.mr.stop(); }
+  const grabando = () => !!(Rec.mr && Rec.mr.state === 'recording');
+  function nombreGrabacion() {
+    const ext = (Rec.blob && Rec.blob.type.includes('mp4')) ? 'm4a' : (Rec.blob && Rec.blob.type.includes('ogg')) ? 'ogg' : 'webm';
+    const d = new Date(); return `Resakon-ensayo-${isoDay(d)}-${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`;
+  }
+  async function compartirGrabacion() {
+    if (!Rec.blob) return;
+    const nombre = nombreGrabacion();
+    const FS = plugin('Filesystem'), SH = plugin('Share');
+    if (FS && SH) {                                               // APK: guardar y abrir el menú de compartir
+      const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(Rec.blob); });
+      const w = await FS.writeFile({ path: nombre, data: b64, directory: 'CACHE' });
+      await SH.share({ title: 'Grabación de ensayo', text: 'Grabación del ensayo de Resakon', files: [w.uri], dialogTitle: 'Compartir grabación' });
+      return;
+    }
+    const file = new File([Rec.blob], nombre, { type: Rec.blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Grabación de ensayo' }); return; }
+    const a = document.createElement('a'); a.href = Rec.url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function seccionGrabadora() {
+    const g = grabando();
+    return `<h1 class="h-title" style="margin:6px 0 4px">Grabadora</h1>
+      <p class="hint" style="margin-top:0">Graba el ensayo o una canción con el micro del móvil y compártelo al grupo o súbelo al Drive.</p>
+      <div class="rec ${g ? 'on' : ''}"><div class="rec-dot"></div><div id="rec-t" class="rec-t">${g ? fmtDur((Date.now() - Rec.t0) / 1000) : '0:00'}</div>
+        <button class="btn ${g ? 'rojo' : ''}" data-act="rec">${g ? '■ Parar' : '● Grabar'}</button></div>
+      ${Rec.url && !g ? `<div class="section-label"><span>Última grabación</span><small>${(Rec.blob.size / 1048576).toFixed(1)} MB</small></div>
+        <audio controls src="${Rec.url}" style="width:100%"></audio>
+        <div class="btns2" style="margin-top:10px"><button class="btn" data-act="rec-compartir">Compartir</button>${idDrive() ? `<button class="btn sec" data-url="${esc('https://drive.google.com/drive/folders/' + idDrive())}">Abrir el Drive</button>` : ''}</div>
+        <p class="hint">Para el Drive: pulsa Compartir y elige «Drive». La grabación se pierde si cierras la app sin compartirla.</p>` : ''}
+      <p class="hint">Deja el móvil a unos metros de la banda. Mejor grabaciones de canciones sueltas que el ensayo entero de golpe: ocupan menos y se comparten mejor.</p>`;
+  }
+
+  /* ---------- Estadísticas de asistencia ---------- */
+  function seccionEstadisticas() {
+    const ms = CFG.miembros || [];
+    const hoy = isoDay(new Date());
+    const pasados = S.data.eventos.filter(e => e.fecha < hoy && Object.keys((S.asis || {})[claveEv(e)] || {}).length);
+    if (!pasados.length) return `<h1 class="h-title" style="margin:6px 0 4px">Asistencia</h1><p class="empty-state">Todavía no hay ensayos pasados con respuestas. Las estadísticas salen a partir de los ensayos en los que la gente ha dicho si iba.</p>`;
+    const cuenta = (nombre, evs) => { let si = 0, tarde = 0, no = 0, nada = 0;
+      evs.forEach(e => { const r = ((S.asis || {})[claveEv(e)] || {})[nombre]; if (!r) nada++; else if (r.respuesta === 'si') si++; else if (r.respuesta === 'tarde') tarde++; else no++; });
+      return { si, tarde, no, nada, pct: evs.length ? Math.round((si + tarde) / evs.length * 100) : 0 }; };
+    const filas = ms.map(m => ({ m, ...cuenta(m.nombre, pasados) })).sort((a, b) => b.pct - a.pct);
+    const meses = [...new Set(pasados.map(e => e.fecha.slice(0, 7)))].sort().reverse();
+    return `<h1 class="h-title" style="margin:6px 0 4px">Asistencia</h1>
+      <p class="hint" style="margin-top:0">${pasados.length} ensayos y conciertos pasados con respuestas. «Llego tarde» cuenta como que fue.</p>
+      <div class="att-list" style="margin-top:12px">${filas.map(x => `<div class="att"><span class="att-p">${avatar(x.m.nombre)}<span><b>${esc(x.m.apodo || x.m.nombre)}</b>
+        <small>✓ ${x.si} · ⏱ ${x.tarde} · ✕ ${x.no}${x.nada ? ` · sin responder ${x.nada}` : ''}</small></span></span>
+        <span class="att-r" style="min-width:34%"><b class="${x.pct >= 75 ? 'pct-ok' : x.pct >= 50 ? 'pct-mid' : 'pct-bad'}">${x.pct}%</b><span class="bar" style="width:100%"><i style="width:${x.pct}%"></i></span></span></div>`).join('')}</div>
+      <div class="section-label"><span>Mes a mes</span></div>
+      <div class="tabla-wrap"><table class="tabla"><thead><tr><th></th>${ms.map(m => `<td>${avatar(m.nombre, 24)}</td>`).join('')}</tr></thead><tbody>
+        ${meses.map(mes => { const evs = pasados.filter(e => e.fecha.startsWith(mes));
+          return `<tr><th>${esc(cap1(fmt(toDate(mes + '-01'), { month: 'long', year: 'numeric' })))}<small>${evs.length} fechas</small></th>${ms.map(m => { const c = cuenta(m.nombre, evs); return `<td><span class="${c.pct >= 75 ? 'pct-ok' : c.pct >= 50 ? 'pct-mid' : 'pct-bad'}">${c.pct}%</span></td>`; }).join('')}</tr>`; }).join('')}
+      </tbody></table></div>`;
+  }
+
+  /* ---------- Reparto de tareas ---------- */
+  const TAREAS_CONCIERTO = ['Conducir / llevar a la gente', 'Llevar regleta y alargador', 'Cables y pilas de repuesto', 'Agua para la banda', 'Hablar con la sala (horarios, pruebas)', 'Fotos y vídeo del concierto'];
+  function tareasDe(e) { return e.tareas && e.tareas.length ? e.tareas : (e.tipo === 'concierto' ? TAREAS_CONCIERTO : []); }
+  function bloqueTareas(e) {
+    const ts = tareasDe(e); if (!ts.length) return '';
+    const r = (S.tareas || {})[claveEv(e)] || {};
+    const pasado = e.fecha < isoDay(new Date());
+    const libres = ts.filter(t => !(r[slug(t)] && r[slug(t)].detalle === 'coger')).length;
+    return `<div class="section-label"><span>Reparto de tareas</span><small>${libres ? libres + ' sin dueño' : 'Todo repartido'}</small></div>
+      <div class="att-list">${ts.map(t => { const x = r[slug(t)]; const de = x && x.detalle === 'coger' ? x.nombre : '';
+        const mio = de && de === S.perfil.nombre;
+        return `<div class="att"><span class="att-p">${de ? avatar(de, 28) : '<span class="av av-vacio" style="width:28px;height:28px">?</span>'}<span><b>${esc(t)}</b><small>${de ? esc(apodoDe(de)) : 'Nadie todavía'}</small></span></span>
+          ${!pasado && respuestasOK() && S.perfil.nombre ? `<button class="mini ${mio ? '' : 'pri'}" data-tarea="${esc(slug(t))}" data-accion="${mio ? 'soltar' : 'coger'}">${mio ? 'Soltar' : de ? 'Quitársela' : 'Me la pido'}</button>` : ''}</div>`; }).join('')}</div>`;
+  }
+
+  /* ---------- Rider técnico ---------- */
+  function riderFilas() {
+    return ((S.raw && S.raw.rider) || []).map(r => ({ canal: String(r.canal || '').trim(), fuente: String(r.fuente || '').trim(), quien: String(r.quien || '').trim(), conexion: String(r.conexion || '').trim(), notas: String(r.notas || '').trim() }))
+      .filter(r => r.fuente);
+  }
+  // Plano de escenario generado con los instrumentos de la banda
+  function planoEscenario(miembros) {
+    const pos = { bateria: [[50, 26]], bajo: [[18, 42]], teclado: [[82, 42]], guitarra: [[18, 68], [82, 68]], voz: [[50, 76]] };
+    const usados = {};
+    const cajas = (miembros || []).map(m => { const lista = pos[m.inst] || [[50, 55]]; const i = usados[m.inst] = (usados[m.inst] ?? -1) + 1; const [x, y] = lista[i % lista.length];
+      return `<g><rect x="${x - 15}" y="${y - 8}" width="30" height="16" rx="3" fill="#1f4fff"/><text x="${x}" y="${y - 0.5}" text-anchor="middle" font-size="4.2" font-weight="700" fill="#fff">${esc((m.apodo || m.nombre).toUpperCase())}</text><text x="${x}" y="${y + 4.6}" text-anchor="middle" font-size="3.2" fill="#dbe4ff">${esc(m.rol || '')}</text></g>`; }).join('');
+    return `<svg viewBox="0 0 100 100" class="plano" role="img" aria-label="Plano de escenario">
+      <rect x="2" y="6" width="96" height="84" rx="4" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width=".6"/>
+      <text x="50" y="12" text-anchor="middle" font-size="3.4" fill="currentColor" opacity=".55">FONDO DEL ESCENARIO</text>
+      ${cajas}
+      <text x="50" y="96" text-anchor="middle" font-size="3.6" font-weight="700" fill="currentColor" opacity=".7">PÚBLICO</text></svg>`;
+  }
+  function bloqueRider() {
+    const filas = riderFilas(); const f = S.ficha || {};
+    if (!filas.length && !f.rider_necesidades) return '<div class="section-label"><span>Rider técnico</span></div><p class="hint">Rellena la pestaña Rider de la hoja (lista de canales) y «rider_necesidades» en Ficha.</p>';
+    return `<div class="section-label"><span>Rider técnico</span><small>${filas.length} canales</small></div>
+      ${planoEscenario(CFG.miembros)}
+      ${filas.length ? `<div class="tabla-wrap" style="margin-top:10px"><table class="tabla rider"><thead><tr><td>#</td><td>Fuente</td><td>Conexión</td></tr></thead><tbody>
+        ${filas.map((r, i) => `<tr><td>${esc(r.canal || i + 1)}</td><th>${esc(r.fuente)}<small>${esc([r.quien, r.notas].filter(Boolean).join(' · '))}</small></th><td style="text-align:left;text-transform:none;font-weight:500">${esc(r.conexion)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${f.rider_necesidades ? `<div class="section-label"><span>Necesitamos de la sala</span></div><div class="notes">${esc(f.rider_necesidades)}</div>` : ''}`;
+  }
+
+  /* ---------- Avisos de novedades ---------- */
+  function comprobarNovedades() {
+    if (S.origen !== 'sheets') return;
+    const snap = {
+      avisos: (S.avisos || []).map(a => a.texto),
+      eventos: Object.fromEntries((S.data.eventos || []).filter(e => e.fecha >= isoDay(new Date())).map(e => [claveEv(e), [e.lugar, e.fin, e.tipoLabel].join('|')]))
+    };
+    const prev = store.get('snapNovedades', null);
+    store.set('snapNovedades', snap);
+    if (!prev) return;
+    const msgs = [];
+    snap.avisos.filter(a => !prev.avisos.includes(a)).forEach(a => msgs.push('📌 ' + a));
+    Object.keys(snap.eventos).forEach(k => {
+      const [f, h] = k.split(' '); const fecha = cap1(fmt(toDate(f), { weekday: 'long', day: 'numeric', month: 'short' }));
+      if (!(k in prev.eventos)) msgs.push(`📅 Nueva fecha: ${fecha}${h ? ' a las ' + h : ''}`);
+      else if (prev.eventos[k] !== snap.eventos[k]) msgs.push(`✏️ Cambios en el ${fecha}`);
+    });
+    Object.keys(prev.eventos).filter(k => !(k in snap.eventos) && k.split(' ')[0] >= isoDay(new Date()))
+      .forEach(k => msgs.push(`❌ Se ha quitado el ${cap1(fmt(toDate(k.split(' ')[0]), { weekday: 'long', day: 'numeric', month: 'short' }))}`));
+    if (!msgs.length) return;
+    toast(msgs[0] + (msgs.length > 1 ? ` (+${msgs.length - 1})` : ''));
+    const LN = plugin('LocalNotifications');
+    if (LN && S.perfil.avisos) {
+      LN.checkPermissions().then(p => { if (p.display === 'granted') LN.schedule({ notifications: msgs.slice(0, 5).map((m, i) => ({ id: 900000 + Math.floor(Math.random() * 90000) + i, title: 'Resakon', body: m, schedule: { at: new Date(Date.now() + 1500 + i * 400) } })) }); }).catch(() => {});
+    }
+  }
 
   /* ---------------- Edición del calendario ---------------- */
   const puedeEditar = () => !!(CFG.urls && CFG.urls.editar);
@@ -1179,6 +1526,8 @@
       <div class="notes ${c.explicacion ? '' : 'empty'}">${c.explicacion ? esc(c.explicacion) : 'Samuel todavía no ha escrito la explicación de esta canción.'}</div>
 
       ${bloqueProgreso(c)}
+      ${bloquePractica(c)}
+      ${bloqueLetra(c)}
       ${bloqueMetronomo(c.id, c.bpm)}
 
       <div class="section-label"><span>Material por instrumento</span></div>
@@ -1224,8 +1573,10 @@
       ${e.notas ? `<div class="section-label"><span>Notas</span></div><div class="notes">${esc(e.notas)}</div>` : ''}
       ${bloqueAsistencia(e)}
       ${gig || e.minutos ? bloqueDuracion(e) : ''}
+      ${bloqueTareas(e)}
       ${bloqueChecklist(e)}
-      <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.cancionesTexto.length || ''}</small></div>
+      <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.setlistApp ? 'ordenado desde la app · ' : ''}${e.cancionesTexto.length || ''}</small></div>
+      ${esAdmin() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
       ${lista ? `<ul class="songs">${lista}</ul>` : '<p class="empty-state">Sin canciones asignadas: repasad todo el setlist.</p>'}
     </div>`;
   }
@@ -1321,10 +1672,24 @@
     let html = '';
     if (det && det.tipo === 'cancion') { const c = cancion(det.id); if (c) html = detalleCancion(c); }
     if (det && det.tipo === 'evento') { const e = evento(det.id); if (e) html = detalleEvento(e); }
+    if (det && det.tipo === 'letra') {
+      const c = cancion(det.id); if (!c) return;
+      if (p.classList.contains('open') && p.dataset.key === 'letra' + det.id) return;
+      p.innerHTML = letraPanel(c); p.dataset.key = 'letra' + det.id;
+      p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = S.scrollLetra || 0; S.scrollLetra = 0;
+      return;
+    }
+    if (det && det.tipo === 'setlist') {
+      if (!S.editSet) return;
+      const top = p.classList.contains('open') && p.dataset.key === 'setlist' ? p.scrollTop : 0;
+      p.innerHTML = editorSetlist(); p.dataset.key = 'setlist';
+      p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = top;
+      return;
+    }
     if (det && det.tipo === 'seccion') {
       const key = 'sec' + det.id;
       const mismo = p.classList.contains('open') && p.dataset.key === key;
-      if (mismo && (det.id === 'afinador' || det.id === 'metronomo')) return;   // no cortar el audio
+      if (mismo && (det.id === 'afinador' || det.id === 'metronomo' || det.id === 'grabadora')) return;   // no cortar el audio
       const top = p.scrollTop;
       p.innerHTML = seccionHTML(det.id); p.dataset.key = key;
       p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = mismo ? top : 0;
@@ -1370,6 +1735,7 @@
   function cerrarDetalle() {
     S.pila = S.pila || []; S.confirmarBorrar = false;
     pararHerramientas();
+    if (S.detalle && S.detalle.tipo === 'letra') S.semis = 0;
     S.detalle = S.pila.pop() || null;
     renderPanel();
   }
@@ -1386,6 +1752,25 @@
     if (d.ev) { abrirDetalle('evento', d.ev); return; }
     if (d.avico) { guardarFoto(`icono:${d.avico}:${S.colorIcono || ''}`, 'Icono guardado'); return; }
     if (d.avcol) { S.colorIcono = d.avcol; render(); return; }
+    if (d.prac) {
+      const c = S.detalle && cancion(S.detalle.id); if (!c || S.guardando) return;
+      S.guardando = true;
+      enviarRespuesta({ tipo: 'practica', ensayo: c.id, respuesta: d.prac })
+        .then(() => toast(`Apuntados ${d.prac} min de ${c.titulo} 💪`)).catch(err => toast('No se pudo apuntar: ' + err.message))
+        .finally(() => { S.guardando = false; render(); });
+      return;
+    }
+    if (d.tarea) {
+      const e = S.detalle && evento(S.detalle.id); if (!e || S.guardando) return;
+      S.guardando = true;
+      enviarRespuesta({ tipo: 'tarea', ensayo: claveEv(e), respuesta: d.tarea, detalle: d.accion })
+        .then(() => toast(d.accion === 'coger' ? 'Tarea apuntada a tu nombre' : 'Tarea soltada')).catch(err => toast('No se pudo guardar: ' + err.message))
+        .finally(() => { S.guardando = false; render(); });
+      return;
+    }
+    if (d.mv) { const i = +d.mv, j = i + (+d.d), ids = S.editSet.ids; if (j >= 0 && j < ids.length) { [ids[i], ids[j]] = [ids[j], ids[i]]; refrescarEditor(); } return; }
+    if (d.quitar) { S.editSet.ids.splice(+d.quitar, 1); renderPanel(); return; }
+    if (d.anadir) { S.editSet.ids.push(d.anadir); renderPanel(); return; }
     if (d.sec) { abrirDetalle('seccion', d.sec); return; }
     if (d.prog) {
       const c = S.detalle && cancion(S.detalle.id);
@@ -1451,6 +1836,44 @@
       case 'clear-day': S.diaSel = null; render(); break;
       case 'fondo': document.getElementById('pick-fondo').click(); break;
       case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
+      case 'armar-setlist': { const e = S.detalle && evento(S.detalle.id); if (e) abrirEditorSetlist(e); break; }
+      case 'guardar-setlist': {
+        if (S.guardando) break;
+        const e = evento(S.editSet.ev); if (!e) break;
+        const titulos = S.editSet.ids.map(id => cancion(id)?.titulo).filter(Boolean).join('; ');
+        S.guardando = true; renderPanel();
+        enviarRespuesta({ tipo: 'setlist', ensayo: claveEv(e), detalle: titulos })
+          .then(() => { aplicarSetlists(); toast('Setlist guardado'); cerrarDetalle(); })
+          .catch(err => toast('No se pudo guardar: ' + err.message))
+          .finally(() => { S.guardando = false; render(); });
+        break;
+      }
+      case 'copiar-setlist': {
+        const txt = S.editSet.ids.map(id => cancion(id)?.titulo).filter(Boolean).join('; ');
+        (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Copiado: pégalo en la columna «canciones»'))
+          .catch(() => { prompt('Copia esto:', txt); });
+        break;
+      }
+      case 'ver-letra': { const c = S.detalle && cancion(S.detalle.id); if (c) { pararLetra(); abrirDetalle('letra', c.id); } break; }
+      case 'letra-play': { const c = S.detalle && cancion(S.detalle.id); if (c) { letraPlay(c); el.textContent = Letra.on ? '⏸' : '▶'; } break; }
+      case 'letra-lento': Letra.vel = Math.max(2, (Letra.vel || 20) * 0.8); toast('Más lento'); break;
+      case 'letra-rapido': Letra.vel = (Letra.vel || 20) * 1.25; toast('Más rápido'); break;
+      case 'letra-menos': case 'letra-mas': case 'semi-menos': case 'semi-mas': {
+        if (d.act === 'letra-menos') S.tamLetra = Math.max(12, (S.tamLetra || 18) - 2);
+        if (d.act === 'letra-mas') S.tamLetra = Math.min(40, (S.tamLetra || 18) + 2);
+        if (d.act === 'semi-menos') S.semis = (S.semis || 0) - 1;
+        if (d.act === 'semi-mas') S.semis = (S.semis || 0) + 1;
+        const pn = document.getElementById('panel'); S.scrollLetra = pn.scrollTop; pn.dataset.key = ''; const sigue = Letra.on; Letra.on = false; Letra.vel = 0; renderPanel();
+        const c = S.detalle && cancion(S.detalle.id); if (sigue && c) { letraPlay(c); const b = document.querySelector('[data-act="letra-play"]'); if (b) b.textContent = '⏸'; }
+        break;
+      }
+      case 'rec':
+        if (grabando()) { grabarParar(); }
+        else grabarEmpezar().then(() => { const pn = document.getElementById('panel'); pn.dataset.key = ''; renderPanel(); })
+          .catch(err => toast(err.name === 'NotAllowedError' ? 'Necesito permiso para usar el micro' : 'No se pudo grabar: ' + err.message));
+        break;
+      case 'rec-compartir': compartirGrabacion().catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo compartir: ' + (err.message || err)); }); break;
+      case 'drive-vista': S.vistaDrive = (S.vistaDrive || 'list') === 'list' ? 'grid' : 'list'; renderPanel(); break;
       case 'av-foto': document.getElementById('pick-avatar').click(); break;
       case 'av-iconos': S.verIconos = !S.verIconos; render(); break;
       case 'av-quitar': guardarFoto('', 'Foto quitada'); break;

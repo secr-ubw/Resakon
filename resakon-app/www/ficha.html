@@ -32,6 +32,9 @@
     .redes a { text-decoration: none; color: #fff; background: var(--tinta); padding: 10px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; }
     .redes a.c { background: var(--azul); }
     .vacio { color: var(--gris); }
+    table.rid { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }
+    table.rid th { text-align: left; color: var(--gris); font-size: 12px; text-transform: uppercase; padding: 6px; border-bottom: 2px solid var(--linea); }
+    table.rid td { padding: 8px 6px; border-bottom: 1px solid var(--linea); vertical-align: top; } table.rid td span { color: var(--gris); font-size: 12px; }
     footer { margin-top: 48px; text-align: center; color: var(--gris); font-size: 12px; }
   </style>
 </head>
@@ -76,11 +79,12 @@
     }
 
     // Cada pestaña se reconoce por sus columnas
-    let fichaRows = null, eventos = null;
+    let fichaRows = null, eventos = null, rider = null;
     for (const u of (CFG.hojas || [])) {
-      if (fichaRows && eventos) break;
+      if (fichaRows && eventos && rider) break;
       const f = await bajar(u); const k = f && f[0] ? Object.keys(f[0]) : [];
       if (k.includes('campo') && k.includes('valor')) fichaRows = f;
+      else if (k.includes('canal') && k.includes('fuente')) rider = f;
       else if (k.includes('fecha') && k.includes('inicio') && k.includes('lugar')) eventos = f;
     }
     const ficha = {}; (fichaRows || []).forEach(r => { const k = norm(r.campo).replace(/\s+/g, '_'); if (k && r.valor) ficha[k] = r.valor.trim(); });
@@ -101,6 +105,21 @@
       return `<div class="bolo"><div class="fecha"><b>${d}</b><small>${esc(mes)} ${y}</small></div>
         <div><strong>${esc(e.lugar || 'Por confirmar')}</strong><span>${esc(dia.charAt(0).toUpperCase() + dia.slice(1))}${e.inicio ? ' · ' + esc(e.inicio) : ''}</span></div></div>`;
     }).join('') : '<p class="vacio">No hay conciertos anunciados ahora mismo.</p>';
+
+    // Rider técnico: plano de escenario + lista de canales + necesidades
+    const filasRider = (rider || []).filter(r => (r.fuente || '').trim());
+    if (filasRider.length || ficha.rider_necesidades) {
+      const pos = { bateria: [[50, 26]], bajo: [[18, 42]], teclado: [[82, 42]], guitarra: [[18, 68], [82, 68]], voz: [[50, 76]] }; const usados = {};
+      const cajas = (CFG.miembros || []).map(m => { const l = pos[m.inst] || [[50, 55]]; const i = usados[m.inst] = (usados[m.inst] ?? -1) + 1; const [x, y] = l[i % l.length];
+        return `<g><rect x="${x - 15}" y="${y - 8}" width="30" height="16" rx="3" fill="#1f4fff"/><text x="${x}" y="${y - .5}" text-anchor="middle" font-size="4.2" font-weight="700" fill="#fff">${esc((m.apodo || m.nombre).toUpperCase())}</text><text x="${x}" y="${y + 4.6}" text-anchor="middle" font-size="3.2" fill="#dbe4ff">${esc(m.rol || '')}</text></g>`; }).join('');
+      const sec = document.createElement('div');
+      sec.innerHTML = `<h2>Rider técnico</h2>
+        <svg viewBox="0 0 100 100" style="width:100%;max-width:460px;display:block;margin:0 auto;background:var(--suave);border-radius:14px"><rect x="2" y="6" width="96" height="84" rx="4" fill="none" stroke="#0b1030" stroke-opacity=".2" stroke-width=".6"/><text x="50" y="12" text-anchor="middle" font-size="3.4" fill="#5d6684">FONDO DEL ESCENARIO</text>${cajas}<text x="50" y="96" text-anchor="middle" font-size="3.6" font-weight="700" fill="#5d6684">PÚBLICO</text></svg>
+        ${filasRider.length ? `<table class="rid"><thead><tr><th>#</th><th>Fuente</th><th>Conexión</th><th>Notas</th></tr></thead><tbody>${filasRider.map((r, i) => `<tr><td>${esc(r.canal || i + 1)}</td><td><b>${esc(r.fuente)}</b>${r.quien ? `<br><span>${esc(r.quien)}</span>` : ''}</td><td>${esc(r.conexion || '')}</td><td>${esc(r.notas || '')}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${ficha.rider_necesidades ? `<h2>Necesitamos de la sala</h2><div class="bio">${esc(ficha.rider_necesidades)}</div>` : ''}
+        ${ficha.rider_notas ? `<p class="vacio" style="white-space:pre-wrap">${esc(ficha.rider_notas)}</p>` : ''}`;
+      const ancla = document.getElementById('redes-sec') || document.querySelector('footer'); ancla.before(sec);
+    }
 
     const REDES = [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['web', 'Web']];
     const enlace = (v) => /^https?:\/\//i.test(v) ? v : '';
