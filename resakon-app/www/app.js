@@ -206,7 +206,18 @@
     return parseCSV(txt);
   }
 
+  const espera = (ms) => new Promise(r => setTimeout(r, ms));
+  async function bajarConReintento(url, nombre, intentos = 3) {
+    let ultimo;
+    for (let i = 0; i < intentos; i++) {
+      try { return await bajarCSV(url); }
+      catch (e) { ultimo = e; if (i < intentos - 1) await espera(700 * (i + 1)); }
+    }
+    throw new Error(`${nombre}: ${ultimo && ultimo.message ? ultimo.message : 'sin respuesta'}`);
+  }
+
   async function cargar(manual) {
+    if (S.cargando) return;
     if (!urlsOK()) {
       S.raw = DEF; S.data = normalizar(DEF);
       S.origen = 'ejemplo';
@@ -216,15 +227,18 @@
     }
     S.cargando = true; render();
     try {
-      const [canciones, recursos, eventos, respuestas] = await Promise.all([
-        bajarCSV(CFG.urls.canciones), bajarCSV(CFG.urls.recursos), bajarCSV(CFG.urls.eventos),
-        CFG.urls.respuestas ? bajarCSV(CFG.urls.respuestas).catch(() => null) : Promise.resolve([])
-      ]);
       const previaExtra = store.get('cache', null)?.raw || {};
-      const raw = { canciones, recursos, eventos, respuestas: respuestas || previaExtra.respuestas || [] };
+      const fallos = [];
+      // Canciones y ensayos son imprescindibles; el resto, si falla, se queda la última copia
+      const [canciones, eventos] = await Promise.all([bajarConReintento(CFG.urls.canciones, 'Canciones'), bajarConReintento(CFG.urls.eventos, 'Ensayos')]);
+      const opcional = async (k, nombre) => { if (!CFG.urls[k]) return []; try { return await bajarConReintento(CFG.urls[k], nombre); } catch (e) { fallos.push(e.message); return previaExtra[k] || null; } };
+      const recursos = await opcional('recursos', 'Recursos');
+      const respuestas = await opcional('respuestas', 'Respuestas');
+      const raw = { canciones, recursos: recursos || [], eventos, respuestas: respuestas || [] };
       // Pestañas opcionales: si alguna falla, se queda la última copia
       const EXTRA = ['avisos', 'caja', 'galeria', 'ficha', 'propuestas'];
-      const extra = await Promise.all(EXTRA.map(k => CFG.urls[k] ? bajarCSV(CFG.urls[k]).catch(() => null) : Promise.resolve([])));
+      const extra = [];
+      for (const k of EXTRA) extra.push(CFG.urls[k] ? await bajarConReintento(CFG.urls[k], cap1(k), 1).catch(e => { fallos.push(e.message); return null; }) : []);
       // Cada pestaña se reconoce por sus columnas (por si los enlaces están cambiados de sitio)
       const tipoDe = (filas) => {
         const k = filas && filas[0] ? Object.keys(filas[0]) : [];
@@ -247,13 +261,15 @@
       procesarRespuestas();
       S.actualizado = Date.now();
       store.set('cache', { raw, t: S.actualizado });
-      if (manual) toast('Actualizado');
+      S.ultimoError = fallos.length ? fallos.join(' · ') : '';
+      if (manual) toast(fallos.length ? 'Actualizado (alguna pestaña no cargó)' : 'Actualizado');
     } catch (err) {
+      S.ultimoError = err.message;
       const c = store.get('cache', null);
       if (c) { S.raw = c.raw; S.data = normalizar(c.raw); S.actualizado = c.t; S.origen = 'cache'; }
       else { S.raw = DEF; S.data = normalizar(DEF); S.origen = 'ejemplo'; }
       procesarRespuestas();
-      toast('Sin conexión: mostrando la última copia guardada');
+      toast('No se pudo actualizar: ' + err.message);
       console.warn('Error cargando datos', err);
     } finally {
       S.cargando = false;
@@ -1028,6 +1044,7 @@
         : `<div class="row" style="display:block"><div class="rt">Solo para quien organiza<small>Escribe el PIN para poder editar el calendario desde este móvil</small></div>
            <div class="two" style="margin-top:10px"><input id="pin-input" class="inp" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="btn" data-act="pin-activar">Activar</button></div></div>`}` : ''}
       <div class="section-label"><span>Datos</span></div>
+      ${S.ultimoError ? `<div class="row" style="display:block"><div class="rt">Último problema al actualizar<small style="color:#d93025;word-break:break-word">${esc(S.ultimoError)}</small></div></div>` : ''}
       <div class="row"><div class="rt">Origen<small>${esc(origen)}${S.actualizado ? ' · ' + esc(new Date(S.actualizado).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small></div></div>
       <button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar canciones y ensayos'}</button>
       <p class="hint">Las canciones, los enlaces y las fechas los gestiona Samuel desde la hoja de Google de la banda. Los cambios llegan solos al abrir la app.</p>`;
