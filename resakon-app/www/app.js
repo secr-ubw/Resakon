@@ -279,6 +279,7 @@
       store.set('cache', { raw, t: S.actualizado });
       S.ultimoError = fallos.length ? fallos.join(' · ') : '';
       try { comprobarNovedades(); } catch (e) { console.warn(e); }
+      setTimeout(() => reenviarPendientes(false).catch(() => {}), 1500);
       if (manual) toast(fallos.length ? 'Actualizado (alguna pestaña no cargó)' : 'Actualizado');
     } catch (err) {
       S.ultimoError = err.message;
@@ -361,14 +362,51 @@
     const todo = { nombre: S.perfil.nombre, ensayo: '', respuesta: '', detalle: '', ...datos };
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(todo)) if (f.campos[k]) body.append(f.campos[k], v);
+    await postFormulario(f, body);
+    const loc = store.get('misRespuestas', []);
+    loc.push({ ...todo, t: Date.now(), ult: Date.now(), env: 1 });
+    store.set('misRespuestas', loc.slice(-150));
+    procesarRespuestas();
+  }
+
+  async function postFormulario(f, body) {
     const opts = { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() };
     if (!isNative) opts.mode = 'no-cors';
     const res = await fetch(f.accion, opts);
     if (isNative && res.status >= 400) throw new Error('Google respondió ' + res.status);
+    if (isNative && res.url && /accounts\.google\.com|ServiceLogin/.test(res.url)) throw new Error('El formulario pide iniciar sesión');
+  }
+  /* Respuestas mías que todavía no aparecen en la hoja (se reenvían solas) */
+  const firmaResp = (r) => [String(r.nombre || '').trim(), norm(r.tipo), String(r.ensayo || '').trim(), norm(r.respuesta), String(r.detalle || '').trim()].join('|');
+  function pendientes() {
+    if (S.origen !== 'sheets') return [];
+    const enHoja = {};
+    ((S.raw && S.raw.respuestas) || []).forEach(r => { const k = firmaResp({ nombre: r.nombre, tipo: r.tipo, ensayo: r.ensayo, respuesta: r.respuesta, detalle: r.detalle }); enHoja[k] = (enHoja[k] || 0) + 1; });
+    const ahora = Date.now();
+    return store.get('misRespuestas', []).filter(l => {
+      const k = firmaResp(l);
+      if (enHoja[k]) { enHoja[k]--; return false; }
+      return ahora - (l.t || 0) > 6 * 60000;      // Google tarda unos minutos en publicar
+    });
+  }
+  let reenviando = false;
+  async function reenviarPendientes(manual) {
+    const f = formCfg(); if (!f || reenviando) return 0;
+    const pend = pendientes();
     const loc = store.get('misRespuestas', []);
-    loc.push({ ...todo, t: Date.now() });
-    store.set('misRespuestas', loc.slice(-150));
-    procesarRespuestas();
+    const toca = pend.filter(l => manual || ((l.env || 1) < 4 && Date.now() - (l.ult || l.t) > 15 * 60000));
+    if (!toca.length) { if (manual) toast(pend.length ? 'Ya se han reenviado hace poco' : 'Todo ha llegado a la hoja ✓'); return 0; }
+    reenviando = true; let ok = 0, fallo = '';
+    for (const l of toca) {
+      const body = new URLSearchParams();
+      for (const k of ['nombre', 'tipo', 'ensayo', 'respuesta', 'detalle']) if (f.campos[k]) body.append(f.campos[k], l[k] ?? '');
+      try { await postFormulario(f, body); ok++; } catch (e) { fallo = e.message; }
+      const i = loc.findIndex(x => x.t === l.t && firmaResp(x) === firmaResp(l));
+      if (i >= 0) { loc[i].env = (loc[i].env || 1) + 1; loc[i].ult = Date.now(); }
+    }
+    store.set('misRespuestas', loc); reenviando = false;
+    if (manual) toast(fallo ? 'No se pudo reenviar: ' + fallo : `Reenviado${ok > 1 ? 's' : ''} ${ok}. Tardará unos minutos en verse.`);
+    return ok;
   }
 
   const ESTADOS = {
@@ -891,7 +929,7 @@
     const saldo = S.caja.reduce((t, c) => t + c.importe, 0);
     const abiertas = S.propuestas.filter(p => !p.cerrada).length;
     const conEquipo = ms.filter(m => (S.equipo || {})[m.nombre]).length;
-    const tile = (id, titulo, sub, icon) => `<button class="tile" data-sec="${id}"><span class="ico">${icon}</span><b>${titulo}</b><small>${esc(sub)}</small></button>`;
+    const tile = (id, titulo, sub, icon) => `<button class="tile" data-sec="${id}"><span class="ico">${window.ARTE ? ARTE.ico(id) : icon}</span><b>${titulo}</b><small>${esc(sub)}</small></button>`;
     return `<header class="top"><h1 class="h-title">Banda</h1></header>
       ${S.avisos.length ? `<div class="section-label"><span>Tablón</span>${S.avisos.length > 2 ? '<small><button class="lnk" data-sec="avisos">Ver todo</button></small>' : ''}</div>${S.avisos.slice(0, 2).map(tarjetaAviso).join('')}` : ''}
       <div class="section-label"><span>Organización</span></div>
@@ -1798,21 +1836,21 @@
     const votadas = abiertas.filter(p => ((S.votos || {})[p.id] || {})[nombre]).length;
     const entr = Object.values(S.entradas || {}).reduce((t, x) => t + (parseInt(x[nombre]?.respuesta, 10) || 0), 0);
     const L = [
-      ['🎸', 'Primera práctica', 'Apunta tu primera práctica', prac.length > 0],
-      ['🔥', 'Racha de 3 días', 'Practica 3 días seguidos', rach >= 3],
-      ['🔥🔥', 'Semana imparable', 'Practica 7 días seguidos', rach >= 7],
-      ['⏱️', '10 horas', '10 horas de práctica en total', minTot >= 600],
-      ['⏱️⏱️', '50 horas', '50 horas de práctica en total', minTot >= 3000],
-      ['✅', 'Medio setlist', 'Márcate «Me la sé» en la mitad del setlist', canc.length && sabe >= canc.length / 2],
-      ['🏆', 'Setlist dominado', '«Me la sé» en todas las canciones', canc.length && sabe === canc.length],
-      ['📅', 'Mes perfecto', 'Ir a todos los ensayos del mes (mín. 2)', pasadosMes.length >= 2 && fueMes === pasadosMes.length],
-      ['🤝', 'Siempre presente', 'Asistencia del 90% o más (mín. 5 fechas)', pasados.length >= 5 && fue / pasados.length >= 0.9],
-      ['🗳️', 'Voto responsable', 'Votar todas las propuestas abiertas', abiertas.length > 0 && votadas === abiertas.length],
-      ['🎟️', 'Vendedor', 'Vender 10 entradas', entr >= 10],
-      ['📸', 'Con cara', 'Poner foto o icono de perfil', !!(S.fotos || {})[nombre]],
-      ['🎛️', 'Equipado', 'Rellenar tu equipo', !!(S.equipo || {})[nombre] && Object.keys((S.equipo || {})[nombre]).length > 1]
+      ['🎸', 'Primera práctica', 'Apunta tu primera práctica', prac.length > 0, 'pua', false],
+      ['🔥', 'Racha de 3 días', 'Practica 3 días seguidos', rach >= 3, 'practica', false],
+      ['🔥🔥', 'Semana imparable', 'Practica 7 días seguidos', rach >= 7, 'practica', true],
+      ['⏱️', '10 horas', '10 horas de práctica en total', minTot >= 600, 'reloj', false],
+      ['⏱️⏱️', '50 horas', '50 horas de práctica en total', minTot >= 3000, 'reloj', true],
+      ['✅', 'Medio setlist', 'Márcate «Me la sé» en la mitad del setlist', canc.length && sabe >= canc.length / 2, 'mitad', false],
+      ['🏆', 'Setlist dominado', '«Me la sé» en todas las canciones', canc.length && sabe === canc.length, 'trofeo', true],
+      ['📅', 'Mes perfecto', 'Ir a todos los ensayos del mes (mín. 2)', pasadosMes.length >= 2 && fueMes === pasadosMes.length, 'fechas', false],
+      ['🤝', 'Siempre presente', 'Asistencia del 90% o más (mín. 5 fechas)', pasados.length >= 5 && fue / pasados.length >= 0.9, 'persona', true],
+      ['🗳️', 'Voto responsable', 'Votar todas las propuestas abiertas', abiertas.length > 0 && votadas === abiertas.length, 'votos', false],
+      ['🎟️', 'Vendedor', 'Vender 10 entradas', entr >= 10, 'entrada', false],
+      ['📸', 'Con cara', 'Poner foto o icono de perfil', !!(S.fotos || {})[nombre], 'camara', false],
+      ['🎛️', 'Equipado', 'Rellenar tu equipo', !!(S.equipo || {})[nombre] && Object.keys((S.equipo || {})[nombre]).length > 1, 'equipo', false]
     ];
-    return L.map(([i, t, d, ok]) => ({ i, t, d, ok: !!ok }));
+    return L.map(([i, t, d, ok, k, oro]) => ({ i, t, d, ok: !!ok, k, oro }));
   }
   function seccionLogros() {
     const ms = CFG.miembros || [];
@@ -1820,19 +1858,20 @@
     const mios = yo ? logrosDe(yo) : [];
     return `<h1 class="h-title" style="margin:6px 0 4px">Logros</h1>
       ${yo ? `<div class="section-label"><span>Los tuyos</span><small>${mios.filter(l => l.ok).length}/${mios.length}</small></div>
-        <div class="logros">${mios.map(l => `<div class="logro ${l.ok ? 'ok' : ''}"><span>${l.i}</span><b>${esc(l.t)}</b><small>${esc(l.d)}</small></div>`).join('')}</div>` : ''}
+        <div class="logros">${mios.map(l => `<div class="logro ${l.ok ? 'ok' : ''}"><span>${window.ARTE ? ARTE.medalla(l.k, l.ok, l.oro) : l.i}</span><b>${esc(l.t)}</b><small>${esc(l.d)}</small></div>`).join('')}</div>` : ''}
       <div class="section-label"><span>Ranking de la banda</span></div>
       <div class="att-list">${ms.map(m => ({ m, l: logrosDe(m.nombre) })).sort((a, b) => b.l.filter(x => x.ok).length - a.l.filter(x => x.ok).length)
-        .map(({ m, l }) => `<div class="att"><span class="att-p">${avatar(m.nombre)}<span><b>${esc(m.apodo || m.nombre)}</b><small>${l.filter(x => x.ok).map(x => x.i).join(' ') || 'Ninguno aún'}</small></span></span><b>${l.filter(x => x.ok).length}</b></div>`).join('')}</div>`;
+        .map(({ m, l }) => `<div class="att"><span class="att-p">${avatar(m.nombre)}<span><b>${esc(m.apodo || m.nombre)}</b><small class="mini-med">${l.filter(x => x.ok).map(x => window.ARTE ? ARTE.medalla(x.k, true, x.oro, true) : x.i).join(window.ARTE ? '' : ' ') || 'Ninguno aún'}</small></span></span><b>${l.filter(x => x.ok).length}</b></div>`).join('')}</div>`;
   }
   function comprobarLogrosNuevos() {
     if (!S.perfil.nombre) return;
-    const ahora = logrosDe(S.perfil.nombre).filter(l => l.ok).map(l => l.t);
+    const todos = logrosDe(S.perfil.nombre);
+    const ahora = todos.filter(l => l.ok).map(l => l.t);
     const antes = store.get('logros', null);
     store.set('logros', ahora);
     if (!antes) return;
     const nuevos = ahora.filter(t => !antes.includes(t));
-    if (nuevos.length) setTimeout(() => toast('🏅 ¡Logro conseguido: ' + nuevos[0] + '!'), 800);
+    if (nuevos.length) setTimeout(() => { const l = todos.find(x => x.t === nuevos[0]); if (window.ARTE && l) ARTE.celebrar(l); else toast('🏅 ¡Logro conseguido: ' + nuevos[0] + '!'); }, 800);
   }
 
   /* ---------------- Edición del calendario ---------------- */
@@ -2141,6 +2180,7 @@
            <div class="two" style="margin-top:10px"><input id="pin-input" class="inp" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="btn" data-act="pin-activar">Activar</button></div></div>`}` : ''}
       <div class="section-label"><span>Datos</span></div>
       ${S.ultimoError ? `<div class="row" style="display:block"><div class="rt">Último problema al actualizar<small style="color:#d93025;word-break:break-word">${esc(S.ultimoError)}</small></div></div>` : ''}
+      ${(() => { const n = pendientes().length; return n ? `<div class="row" style="display:block"><div class="rt">⚠️ ${n} cambio${n > 1 ? 's' : ''} tuyo${n > 1 ? 's' : ''} aún no ha${n > 1 ? 'n' : ''} llegado a la hoja<small>El resto de la banda no los ve todavía. La app los reenvía sola, pero puedes hacerlo ya.</small></div><button class="btn" style="margin-top:10px" data-act="reenviar">Reenviar ahora</button></div>` : ''; })()}
       <div class="row"><div class="rt">Origen<small>${esc(origen)}${S.actualizado ? ' · ' + esc(new Date(S.actualizado).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small></div></div>
       <button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar canciones y ensayos'}</button>
       <p class="hint">Las canciones, los enlaces y las fechas los gestiona Samuel desde la hoja de Google de la banda. Los cambios llegan solos al abrir la app.</p>`;
@@ -2468,7 +2508,7 @@
       const c = S.detalle && cancion(S.detalle.id); if (!c || S.guardando) return;
       S.guardando = true;
       enviarRespuesta({ tipo: 'practica', ensayo: c.id, respuesta: d.prac })
-        .then(() => toast(`Apuntados ${d.prac} min de ${c.titulo} 💪`)).catch(err => toast('No se pudo apuntar: ' + err.message))
+        .then(() => { toast(`Apuntados ${d.prac} min de ${c.titulo} 💪`); if (window.ARTE) ARTE.confeti(60); }).catch(err => toast('No se pudo apuntar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
     }
@@ -2502,7 +2542,7 @@
       if (!c || S.guardando) return;
       S.guardando = true;
       enviarRespuesta({ tipo: 'progreso', ensayo: c.id, respuesta: d.prog })
-        .then(() => toast('Apuntado: ' + PROG[d.prog].label))
+        .then(() => { toast('Apuntado: ' + PROG[d.prog].label); if (d.prog === 'sabe' && window.ARTE) ARTE.confeti(110); })
         .catch(err => toast('No se pudo enviar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
@@ -2561,6 +2601,7 @@
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
       case 'clear-day': S.diaSel = null; render(); break;
       case 'fondo': document.getElementById('pick-fondo').click(); break;
+      case 'reenviar': reenviarPendientes(true).finally(() => render()); break;
       case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
       case 'armar-setlist': { const e = S.detalle && evento(S.detalle.id); if (e) abrirEditorSetlist(e); break; }
       case 'guardar-setlist': {

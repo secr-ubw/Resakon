@@ -536,3 +536,160 @@ button.aviso { display: block; width: 100%; text-align: left; font: inherit; }
 .logro { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: grid; gap: 2px; opacity: .45; filter: grayscale(1); }
 .logro.ok { opacity: 1; filter: none; border-color: var(--accent); }
 .logro span { font-size: 26px; } .logro b { font-size: 14px; } .logro small { color: var(--muted); font-size: 11px; }
+
+/* =================================================================
+   ARTE · estilo moderno limpio con ilustraciones
+   ================================================================= */
+:root {
+  --il-b: #e9efff;   /* mancha de fondo */
+  --il-b2: #cfdbff;  /* relleno suave */
+  --il-c: #ffffff;   /* blanco */
+  --il-d: #0b1030;   /* oscuro */
+  --il-spk: #1c2550;
+  --il-l: #0b1030;   /* línea */
+  --sombra: 0 1px 2px rgba(11, 16, 48, .04), 0 6px 18px rgba(11, 16, 48, .05);
+  --radius: 16px;
+}
+:root[data-theme="dark"] {
+  --il-b: #111a3d;
+  --il-b2: #26326a;
+  --il-c: #e9eeff;
+  --il-d: #2b3672;
+  --il-spk: #18204a;
+  --il-l: #c9d2ff;
+  --sombra: 0 1px 2px rgba(0, 0, 0, .3);
+}
+
+/* Ilustraciones */
+.ilu { display: block; width: 100%; height: auto; overflow: visible; }
+.ilu .b { fill: var(--il-b); }
+.ilu .b2 { fill: var(--il-b2); }
+.ilu .a { fill: var(--accent); }
+.ilu .s { fill: var(--gig); }
+.ilu .c { fill: var(--il-c); }
+.ilu .d { fill: var(--il-d); }
+.ilu .spk { fill: var(--il-spk); }
+.ilu .st { stroke: var(--il-l); stroke-width: 2.4; stroke-linejoin: round; }
+.ilu .op { opacity: .25; }
+.ilu .op2 { opacity: .85; }
+.ilu .g { fill: none; stroke: #fff; stroke-opacity: .16; stroke-width: 1.5; }
+.ilu .sh, .ilu .sh2, .ilu .sh3 { fill: none; stroke: #fff; stroke-opacity: .55; stroke-width: 3; stroke-linecap: round; }
+.ilu .sh3 { stroke: var(--accent); stroke-opacity: .25; stroke-width: 4; }
+.ilu .lk { fill: none; stroke: var(--il-d); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme="dark"] .ilu .lk { stroke: var(--il-l); }
+.ilu .lc { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ilu .lc2 { fill: none; stroke: #fff; stroke-opacity: .6; stroke-width: 1.6; stroke-linecap: round; }
+.ilu .la { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.ilu .arco { fill: none; stroke: var(--il-d); stroke-width: 8; stroke-linecap: round; }
+.ilu .arco2 { fill: none; stroke: var(--il-d); stroke-width: 3.5; stroke-linecap: round; }
+.ilu .arco3 { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+.ilu .arco4 { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; }
+.ilu .palo { fill: none; stroke: var(--il-d); stroke-width: 5; stroke-linecap: round; }
+.ilu .tk { fill: none; stroke: var(--il-b2); stroke-width: 2.5; stroke-linecap: round; }
+.ilu .tk2 { fill: none; stroke: var(--il-l); stroke-width: 3; stroke-linecap: round; }
+.ilu .zona { fill: none; stroke: var(--gig); stroke-width: 8; stroke-linecap: round; opacity: .6; }
+.ilu .aguja { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.ilu .gr { fill: none; stroke: #fff; stroke-opacity: .25; stroke-width: 2.5; stroke-linecap: round; }
+.ilu .trk { fill: #fff; opacity: .2; }
+.ilu .haz { fill: var(--accent); opacity: .16; }
+.ilu .rec { fill: #ff3b5c; }
+.ilu .txt { fill: var(--il-d); font: 800 15px var(--display); }
+:root[data-theme="dark"] .ilu .txt { fill: var(--il-l); }
+
+/* Cabeceras con dibujo */
+.top.hero {
+  position: relative; align-items: center; gap: 8px; min-height: 112px; padding: 16px 8px 16px 18px; margin: 2px 0 18px;
+  border-radius: 22px; border: 1px solid var(--line); overflow: hidden;
+  background: radial-gradient(120% 140% at 100% 0%, var(--accent-soft), transparent 60%), var(--bg-2);
+  box-shadow: var(--sombra);
+}
+.hero-t { flex: 1; min-width: 0; display: grid; gap: 4px; justify-items: start; }
+.hero-t .h-title { font-size: 28px; }
+.hero-sub { margin: 0 0 2px; color: var(--muted); font-size: 13.5px; line-height: 1.35; }
+.hero-t .btn { margin-top: 6px; }
+.hero-ilu { width: 132px; flex: none; margin: -6px -2px -10px 0; }
+.panel .top.hero { margin-top: 8px; }
+@media (max-width: 360px) { .hero-ilu { width: 104px; } .hero-t .h-title { font-size: 24px; } }
+
+/* Tarjeta del próximo ensayo */
+.next { box-shadow: var(--sombra); border-radius: 20px; padding-right: 104px; min-height: 120px; }
+.next-ilu { position: absolute; right: -6px; bottom: -10px; width: 118px; pointer-events: none; }
+.next.gig .next-ilu { opacity: .35; filter: grayscale(1) brightness(2.6); }
+
+/* Pantallas vacías */
+.empty-state.con-ilu { display: grid; justify-items: center; gap: 6px; padding: 14px 16px 24px; }
+.empty-ilu { width: 150px; max-width: 60%; margin-bottom: 2px; }
+
+/* Tarjetas de Banda */
+.tile { border-radius: 18px; padding: 14px; gap: 2px; box-shadow: var(--sombra); background: var(--bg-2); }
+.tile .ico {
+  width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; margin-bottom: 8px; font-size: 20px;
+  background: linear-gradient(140deg, var(--accent), #00a8ff); color: #fff; box-shadow: 0 4px 12px rgba(31, 79, 255, .25);
+}
+.tile:nth-child(3n+2) .ico { background: linear-gradient(140deg, #0a2fd6, var(--accent)); }
+.tile:nth-child(3n) .ico { background: linear-gradient(140deg, #00a8ff, #3d8bff); }
+.ico-l { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme="dark"] .tile .ico { box-shadow: none; }
+
+/* Etiquetas de sección con punto */
+.section-label > span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+.section-label > span:first-child::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); flex: none; }
+
+/* Barra de pestañas con píldora */
+.tab svg { width: 56px; height: 30px; padding: 4px 17px; border-radius: 99px; transition: background .2s, transform .2s; overflow: visible; }
+.tab.on svg { background: var(--accent-soft); transform: translateY(-1px); }
+.tab.on span { color: var(--accent); }
+.tab span { transition: color .2s; }
+
+/* Toques y movimiento */
+.tile, .song, .event, .next, .member, .fact, .link, .row, .logro, .btn, .seg button, .rsvp button { transition: transform .12s ease, box-shadow .2s, background .2s, border-color .2s; }
+.tile:active, .song:active, .event:active, .next:active, .member:active, .fact:active, .link:active, .logro:active, .btn:active, .seg button:active, .rsvp button:active { transform: scale(.97); }
+.event, .link, .row, .fact, .member { border-radius: var(--radius); }
+.main.anim > * { animation: entra .35s cubic-bezier(.2, .8, .2, 1) both; }
+.main.anim > *:nth-child(2) { animation-delay: .03s; } .main.anim > *:nth-child(3) { animation-delay: .06s; }
+.main.anim > *:nth-child(4) { animation-delay: .09s; } .main.anim > *:nth-child(n+5) { animation-delay: .12s; }
+@keyframes entra { from { opacity: 0; transform: translateY(10px); } }
+.panel.open .hero-ilu .ilu, .main.anim .hero-ilu .ilu { animation: flota .6s cubic-bezier(.2, .9, .3, 1.3) both; }
+@keyframes flota { from { opacity: 0; transform: translateY(8px) scale(.94); } }
+
+/* Logros con medallas */
+.logros { gap: 10px; }
+.logro { opacity: 1; filter: none; border-radius: 18px; padding: 14px 12px; justify-items: center; text-align: center; gap: 4px; box-shadow: var(--sombra); }
+.logro span { font-size: 0; width: 58px; display: block; margin-bottom: 4px; }
+.logro b { font-size: 14px; line-height: 1.2; }
+.logro:not(.ok) b, .logro:not(.ok) small { opacity: .6; }
+.logro.ok { border-color: var(--accent); background: radial-gradient(100% 80% at 50% 0%, var(--accent-soft), transparent 70%), var(--bg-2); }
+.medalla { display: block; width: 100%; height: auto; overflow: visible; }
+.medalla .cinta1 { fill: #7f9bff; } .medalla .cinta2 { fill: #0a2fd6; }
+.medalla .disco { fill: var(--accent); } .medalla .disco2 { fill: #3d6bff; stroke: rgba(255, 255, 255, .45); stroke-width: 1.5; }
+.medalla .brillo { fill: none; stroke: #fff; stroke-opacity: .55; stroke-width: 2.5; stroke-linecap: round; }
+.medalla .glifo { fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; color: #fff; }
+.medalla.oro .disco { fill: #f2a900; } .medalla.oro .disco2 { fill: #ffc933; stroke: rgba(255, 255, 255, .6); }
+.medalla.oro .glifo { stroke: #7a4a00; color: #7a4a00; }
+.medalla.gris .cinta1, .medalla.gris .cinta2 { fill: var(--line); }
+.medalla.gris .disco { fill: var(--bg-3); } .medalla.gris .disco2 { fill: var(--bg-3); stroke: var(--line); stroke-dasharray: 3 3; }
+.medalla.gris .glifo { stroke: var(--muted); color: var(--muted); opacity: .7; } .medalla.gris .brillo { display: none; }
+.medalla.mini { width: 20px; display: inline-block; vertical-align: middle; margin-right: 2px; }
+.mini-med { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; margin-top: 3px; }
+
+/* Celebración */
+.confeti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 80; }
+.celebra { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 24px; background: rgba(5, 8, 20, 0); transition: background .25s; }
+.celebra.on { background: rgba(5, 8, 20, .55); }
+.celebra-in {
+  background: var(--bg); color: var(--text); border-radius: 26px; padding: 26px 22px 20px; width: min(320px, 100%);
+  display: grid; justify-items: center; text-align: center; gap: 6px; box-shadow: 0 20px 60px rgba(0, 0, 0, .3);
+  transform: scale(.7) translateY(20px); opacity: 0; transition: transform .45s cubic-bezier(.2, 1.4, .4, 1), opacity .2s;
+}
+.celebra.on .celebra-in { transform: none; opacity: 1; }
+.celebra-in .medalla { width: 110px; margin-bottom: 6px; animation: gira 1s cubic-bezier(.2, .9, .3, 1.2) .1s both; }
+@keyframes gira { from { transform: rotateY(180deg) scale(.6); } }
+.celebra-k { font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.celebra-in b { font-family: var(--display); font-size: 26px; text-transform: uppercase; line-height: 1.05; }
+.celebra-in small { color: var(--muted); font-size: 14px; }
+.celebra-in .btn { margin-top: 12px; width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .main.anim > *, .hero-ilu .ilu, .celebra-in .medalla { animation: none !important; }
+  .celebra-in { transition: opacity .2s; }
+}
