@@ -96,11 +96,13 @@
       } else f += c;
     }
     if (f !== '' || row.length) { row.push(f); rows.push(row); }
-    if (!rows.length) return [];
+    if (!rows.length) { const v = []; v.cols = []; return v; }
     const head = rows.shift().map(h => norm(h).replace(/\s+/g, '_'));
-    return rows
+    const out = rows
       .filter(r => r.some(x => String(x).trim() !== ''))
       .map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
+    out.cols = head;
+    return out;
   }
 
   /* ---------------- Fechas ---------------- */
@@ -194,7 +196,8 @@
     return { canciones, recursos, eventos };
   }
 
-  const urlsOK = () => !!(CFG.urls && CFG.urls.canciones && CFG.urls.eventos);
+  const listaHojas = () => (CFG.hojas || []).filter(Boolean);
+  const urlsOK = () => listaHojas().length > 0 || !!(CFG.urls && CFG.urls.canciones && CFG.urls.eventos);
 
   async function bajarCSV(url) {
     if (!url) return [];
@@ -216,6 +219,21 @@
     throw new Error(`${nombre}: ${ultimo && ultimo.message ? ultimo.message : 'sin respuesta'}`);
   }
 
+  // Qué pestaña es según sus columnas
+  function tipoHoja(k) {
+    const t = (...c) => c.every(x => k.includes(x));
+    if (t('marca_temporal') || t('nombre', 'tipo', 'respuesta')) return 'respuestas';
+    if (t('orden', 'titulo')) return 'canciones';
+    if (t('cancion', 'instrumento')) return 'recursos';
+    if (t('fecha', 'inicio') && (k.includes('lugar') || k.includes('fin'))) return 'eventos';
+    if (t('importe')) return 'caja';
+    if (t('campo', 'valor')) return 'ficha';
+    if (t('propuesto_por') || t('artista', 'estado')) return 'propuestas';
+    if (t('texto')) return 'avisos';
+    if (t('enlace', 'tipo')) return 'galeria';
+    return null;
+  }
+
   async function cargar(manual) {
     if (S.cargando) return;
     if (!urlsOK()) {
@@ -229,28 +247,22 @@
     try {
       const previaExtra = store.get('cache', null)?.raw || {};
       const fallos = [];
-      // Canciones y ensayos son imprescindibles; el resto, si falla, se queda la última copia
-      const [canciones, eventos] = await Promise.all([bajarConReintento(CFG.urls.canciones, 'Canciones'), bajarConReintento(CFG.urls.eventos, 'Ensayos')]);
-      const opcional = async (k, nombre) => { if (!CFG.urls[k]) return []; try { return await bajarConReintento(CFG.urls[k], nombre); } catch (e) { fallos.push(e.message); return previaExtra[k] || null; } };
-      const recursos = await opcional('recursos', 'Recursos');
-      const respuestas = await opcional('respuestas', 'Respuestas');
-      const raw = { canciones, recursos: recursos || [], eventos, respuestas: respuestas || [] };
-      // Pestañas opcionales: si alguna falla, se queda la última copia
-      const EXTRA = ['avisos', 'caja', 'galeria', 'ficha', 'propuestas'];
-      const extra = [];
-      for (const k of EXTRA) extra.push(CFG.urls[k] ? await bajarConReintento(CFG.urls[k], cap1(k), 1).catch(e => { fallos.push(e.message); return null; }) : []);
-      // Cada pestaña se reconoce por sus columnas (por si los enlaces están cambiados de sitio)
-      const tipoDe = (filas) => {
-        const k = filas && filas[0] ? Object.keys(filas[0]) : [];
-        if (k.includes('importe')) return 'caja';
-        if (k.includes('campo') && k.includes('valor')) return 'ficha';
-        if (k.includes('propuesto_por') || (k.includes('estado') && k.includes('artista'))) return 'propuestas';
-        if (k.includes('texto')) return 'avisos';
-        if (k.includes('enlace') && k.includes('tipo')) return 'galeria';
-        return null;
-      };
-      EXTRA.forEach(k => { raw[k] = []; });
-      EXTRA.forEach((k, i) => { const f = extra[i]; const real = tipoDe(f) || k; if (f && f.length) raw[real] = f; else if (!f && previaExtra[k]) raw[k] = raw[k].length ? raw[k] : previaExtra[k]; });
+      // Todas las pestañas: se reconoce cada una por sus columnas, así da igual el orden de los enlaces
+      const enlaces = listaHojas().length ? listaHojas()
+        : ['canciones', 'eventos', 'recursos', 'respuestas', 'avisos', 'caja', 'galeria', 'ficha', 'propuestas'].map(k => CFG.urls[k]).filter(Boolean);
+      const raw = {};
+      const encontradas = new Set();
+      for (let i = 0; i < enlaces.length; i += 3) {          // de 3 en 3 para no saturar a Google
+        const lote = enlaces.slice(i, i + 3);
+        const res = await Promise.all(lote.map((u, n) => bajarConReintento(u, 'Enlace ' + (i + n + 1)).catch(e => { fallos.push(e.message); return null; })));
+        res.forEach(f => { if (!f) return; const t = tipoHoja(f.cols || []); if (t) { raw[t] = f; encontradas.add(t); } });
+      }
+      if (!encontradas.has('canciones') || !encontradas.has('eventos')) {
+        throw new Error(`no encuentro la pestaña ${!encontradas.has('canciones') ? 'Canciones' : 'Ensayos'}${fallos.length ? ' (' + fallos[0] + ')' : ' entre los enlaces'}`);
+      }
+      for (const k of ['recursos', 'respuestas', 'avisos', 'caja', 'galeria', 'ficha', 'propuestas']) {
+        if (!encontradas.has(k)) raw[k] = previaExtra[k] || [];
+      }
       // Google tarda unos minutos en publicar los cambios: justo después de editar
       // desde la app se mantiene la copia local del calendario.
       const previa = store.get('cache', null);
@@ -307,15 +319,16 @@
       respuesta: norm(r.respuesta), detalle: String(r.detalle || '')
     }));
     const locales = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
-    const asis = {}, equipo = {}, progreso = {}, votos = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {};
     for (const r of [...filas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'progreso' && r.ensayo) (progreso[r.ensayo] = progreso[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'voto' && r.ensayo) (votos[r.ensayo] = votos[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'foto') fotos[r.nombre] = r.detalle;
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos;
     procesarExtras();
     S.equipo = { ...(DEF.equipo || {}), ...equipo };
   }
@@ -349,6 +362,65 @@
     return { van, total, respondido: Object.keys(r).length };
   };
 
+  /* ---------- Fotos de perfil ---------- */
+  const COLORES_AV = ['#1f4fff', '#0f9d58', '#f29900', '#d93025', '#8e24aa', '#00897b', '#5d4037'];
+  const ICONOS_AV = ['🎸', '🎤', '🥁', '🎹', '🎵', '🤘', '🔥', '⚡', '🦝', '🎧', '🐺', '🦊', '💀', '🌙', '⭐', '🍺'];
+  function avatar(nombre, tam = 36) {
+    const ms = CFG.miembros || [];
+    const i = Math.max(0, ms.findIndex(m => m.nombre === nombre));
+    const m = ms[i] || { nombre };
+    const f = String((S.fotos || {})[nombre] || '');
+    const st = `width:${tam}px;height:${tam}px;font-size:${Math.round(tam * 0.42)}px`;
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f)) return `<img class="av" style="${st}" src="${f}" alt="">`;
+    if (f.startsWith('icono:')) {
+      const [, ico, col] = f.split(':');
+      const color = COLORES_AV.includes(col) ? col : COLORES_AV[i % COLORES_AV.length];
+      return `<span class="av" style="${st};background:${color};font-size:${Math.round(tam * 0.55)}px">${esc(ICONOS_AV.includes(ico) ? ico : '🎵')}</span>`;
+    }
+    const ini = (m.apodo || m.nombre || '?').slice(0, 1).toUpperCase();
+    return `<span class="av" style="${st};background:${COLORES_AV[i % COLORES_AV.length]}">${esc(ini)}</span>`;
+  }
+
+  // Recorta al centro, reduce a 128 px y comprime (para que quepa en una celda de la hoja)
+  function hacerAvatar(file) {
+    return new Promise((ok, ko) => {
+      const fr = new FileReader(); fr.onerror = ko;
+      fr.onload = () => {
+        const img = new Image(); img.onerror = ko;
+        img.onload = () => {
+          const lado = Math.min(img.width, img.height), T = 128;
+          const c = document.createElement('canvas'); c.width = c.height = T;
+          c.getContext('2d').drawImage(img, (img.width - lado) / 2, (img.height - lado) / 2, lado, lado, 0, 0, T, T);
+          let q = 0.8, url = c.toDataURL('image/jpeg', q);
+          while (url.length > 14000 && q > 0.3) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+          ok(url);
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function bloqueFotoPerfil() {
+    if (!respuestasOK() || !S.perfil.nombre) return '';
+    return `<div class="section-label"><span>Tu foto de perfil</span></div>
+      <div class="row"><div style="display:flex;align-items:center;gap:14px">${avatar(S.perfil.nombre, 64)}
+        <div class="rt">La verá el resto de la banda<small>Una foto de la galería o un icono</small></div></div></div>
+      <div class="btns2"><button class="btn sec" data-act="av-foto">Elegir foto</button><button class="btn sec" data-act="av-iconos">${S.verIconos ? 'Ocultar iconos' : 'Elegir icono'}</button></div>
+      ${S.verIconos ? `<div class="av-grid">${ICONOS_AV.map(ic => `<button data-avico="${ic}">${ic}</button>`).join('')}</div>
+        <div class="av-colores">${COLORES_AV.map(c => `<button data-avcol="${c}" style="background:${c}" class="${S.colorIcono === c ? 'on' : ''}" aria-label="Color"></button>`).join('')}</div>` : ''}
+      ${(S.fotos || {})[S.perfil.nombre] ? '<button class="lnk" data-act="av-quitar" style="margin-top:8px">Quitar mi foto</button>' : ''}
+      <p class="hint">Ojo: la foto se guarda en la hoja de la banda, que es pública para quien tenga el enlace. Si prefieres no poner tu cara, usa un icono.</p>`;
+  }
+
+  async function guardarFoto(valor, msg) {
+    if (S.guardando) return;
+    S.guardando = true; toast('Guardando…');
+    try { await enviarRespuesta({ tipo: 'foto', detalle: valor }); toast(msg); }
+    catch (err) { toast('No se pudo guardar: ' + err.message); }
+    finally { S.guardando = false; render(); }
+  }
+
   function bloqueAsistencia(e) {
     if (!respuestasOK()) return '';
     const r = (S.asis || {})[claveEv(e)] || {};
@@ -357,7 +429,7 @@
     const { van, total } = resumenAsis(e);
     const filas = (CFG.miembros || []).map(m => {
       const x = r[m.nombre]; const st = x && ESTADOS[x.respuesta];
-      return `<div class="att"><span><b>${esc(m.apodo || m.nombre)}</b><small>${esc(m.rol || '')}</small></span>
+      return `<div class="att"><span class="att-p">${avatar(m.nombre)}<span><b>${esc(m.apodo || m.nombre)}</b><small>${esc(m.rol || '')}</small></span></span>
         <span class="att-r">${st ? `<span class="chip ${st.chip}">${st.icon} ${st.label}</span>` : '<span class="chip">Sin responder</span>'}
         ${x && x.detalle ? `<small>${esc(x.detalle)}</small>` : ''}</span></div>`;
     }).join('');
@@ -383,7 +455,7 @@
       const eq = (S.equipo || {})[m.nombre];
       const filas = eq ? CAMPOS_EQUIPO.filter(([k]) => eq[k]).map(([k, l]) => `<div class="eq-row ${k === 'falta' ? 'falta' : ''}"><small>${esc(l.split(' (')[0])}</small><span>${esc(eq[k])}</span></div>`).join('') : '';
       return `<div class="eq-card ${m.nombre === yo ? 'mine' : ''}">
-        <div class="eq-head"><b>${esc(m.apodo || m.nombre)}</b><small>${esc(m.rol || '')}</small></div>
+        <div class="eq-head"><span class="att-p">${avatar(m.nombre, 40)}<b>${esc(m.apodo || m.nombre)}</b></span><small>${esc(m.rol || '')}</small></div>
         ${filas || '<p class="hint" style="margin:6px 0 0">Todavía no ha puesto su equipo.</p>'}
       </div>`;
     }).join('');
@@ -529,7 +601,7 @@
       <p class="hint" style="margin-top:0">Cada uno lo marca dentro de cada canción. Toca una canción para abrirla.</p>
       ${cuestan.length ? `<div class="notes" style="margin:12px 0"><b>Lo que más cuesta:</b>\n${cuestan.map(x => `· ${esc(x.c.titulo)} (${x.n})`).join('\n')}</div>` : ''}
       <div class="legend" style="margin:10px 0"><span class="l ok">Me la sé</span><span class="l warn">En proceso</span><span class="l bad">Me cuesta</span></div>
-      <div class="tabla-wrap"><table class="tabla"><thead><tr><th></th>${ms.map(m => `<td>${esc((m.apodo || m.nombre).slice(0, 3))}</td>`).join('')}</tr></thead><tbody>${filas}</tbody></table></div>`;
+      <div class="tabla-wrap"><table class="tabla"><thead><tr><th></th>${ms.map(m => `<td>${avatar(m.nombre, 26)}<br>${esc((m.apodo || m.nombre).slice(0, 3))}</td>`).join('')}</tr></thead><tbody>${filas}</tbody></table></div>`;
   }
 
   /* ---------- Votaciones ---------- */
@@ -544,7 +616,7 @@
         ${p.por ? `<p class="hint" style="margin:0 0 8px">Propuesta de ${esc(p.por)}</p>` : ''}
         ${p.url ? linkBtn(p.url, 'Escucharla', dominio(p.url), 'play') : linkBtn(yt(p.titulo + ' ' + p.artista), 'Escucharla', 'YouTube', 'play', true)}
         ${!p.cerrada && respuestasOK() && S.perfil.nombre ? `<div class="rsvp two-b"><button class="${mio?.respuesta === 'si' ? 'on ok' : ''}" data-voto="${esc(p.id)}" data-v="si">👍 Sí</button><button class="${mio?.respuesta === 'no' ? 'on bad' : ''}" data-voto="${esc(p.id)}" data-v="no">👎 No</button></div>` : ''}
-        <div class="votos"><span class="chip ok">Sí ${si.length}</span><span class="chip bad">No ${no.length}</span><small>${[...si.map(m => '👍 ' + (m.apodo || m.nombre)), ...no.map(m => '👎 ' + (m.apodo || m.nombre))].map(esc).join(' · ')}</small></div>
+        <div class="votos"><span class="chip ok">Sí ${si.length}</span><span class="chip bad">No ${no.length}</span><span class="votantes">${si.map(m => `<span title="${esc(m.apodo || m.nombre)}: sí" class="vt ok">${avatar(m.nombre, 24)}</span>`).join('')}${no.map(m => `<span title="${esc(m.apodo || m.nombre)}: no" class="vt bad">${avatar(m.nombre, 24)}</span>`).join('')}</span></div>
         ${p.cerrada ? `<p class="hint">Votación cerrada: ${si.length > no.length ? 'entra en el repertorio' : 'no entra'}</p>` : ''}
       </div>`;
     };
@@ -564,7 +636,7 @@
       <div class="next" style="margin-top:12px"><div class="kicker">Saldo de la banda</div><div class="when ${saldo < 0 ? 'neg' : ''}">${euros(saldo)}</div>
         <div class="meta">${S.caja.length} movimientos</div></div>
       ${Object.keys(porPersona).length ? `<div class="section-label"><span>Lo que ha puesto cada uno</span></div>
-        <div class="att-list">${Object.entries(porPersona).sort((a, b) => b[1] - a[1]).map(([q, n]) => `<div class="att"><span><b>${esc(apodoDe(q))}</b></span><span class="chip ok">${euros(n)}</span></div>`).join('')}</div>` : ''}
+        <div class="att-list">${Object.entries(porPersona).sort((a, b) => b[1] - a[1]).map(([q, n]) => `<div class="att"><span class="att-p">${avatar(q)}<b>${esc(apodoDe(q))}</b></span><span class="chip ok">${euros(n)}</span></div>`).join('')}</div>` : ''}
       <div class="section-label"><span>Movimientos</span></div>
       ${S.caja.length ? `<div class="att-list">${S.caja.map(c => `<div class="att"><span><b>${esc(c.concepto || '—')}</b><small>${c.fecha ? esc(fmt(toDate(c.fecha), { day: 'numeric', month: 'short', year: 'numeric' })) : ''}${c.quien ? ' · ' + esc(apodoDe(c.quien)) : ''}</small></span>
         <span class="importe ${c.importe < 0 ? 'neg' : 'pos'}">${c.importe > 0 ? '+' : ''}${euros(c.importe)}</span></div>`).join('')}</div>`
@@ -1006,7 +1078,7 @@
     </button>`;
   }
 
-  const miembroInner = (mb) => `<b>${esc(mb.apodo || mb.nombre)}</b>${mb.apodo ? `<small>${esc(mb.nombre)}</small>` : ''}<small class="rol">${esc(mb.rol || INSTR_BY_ID[mb.inst]?.label || '')}</small>`;
+  const miembroInner = (mb) => `${S.fotos && S.fotos[mb.nombre] ? `<div style="display:flex;justify-content:center;margin-bottom:6px">${avatar(mb.nombre, 44)}</div>` : ''}<b>${esc(mb.apodo || mb.nombre)}</b>${mb.apodo ? `<small>${esc(mb.nombre)}</small>` : ''}<small class="rol">${esc(mb.rol || INSTR_BY_ID[mb.inst]?.label || '')}</small>`;
 
   function vistaPerfil() {
     const miembros = (CFG.miembros || []).map(mb => `
@@ -1018,6 +1090,7 @@
       <header class="top"><h1 class="h-title">${S.perfil.nombre ? 'Hola, ' + esc(apodoDe(S.perfil.nombre)) : 'Tu perfil'}</h1></header>
       <div class="section-label"><span>¿Quién eres?</span></div>
       <div class="members">${miembros}</div>
+      ${bloqueFotoPerfil()}
       <div class="section-label"><span>Tu instrumento</span></div>
       <div class="seg">${INSTR.map(i => `<button class="${S.perfil.inst === i.id ? 'on' : ''}" data-inst="${i.id}">${i.label}</button>`).join('')}</div>
       <p class="hint">En cada canción verás primero los tutoriales y pistas de tu instrumento.</p>
@@ -1201,6 +1274,13 @@
     });
   }
 
+  document.getElementById('pick-avatar').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    try { const url = await hacerAvatar(file); S.verIconos = false; guardarFoto(url, 'Foto de perfil guardada'); }
+    catch { toast('No se pudo abrir la foto'); }
+  });
+
   document.getElementById('pick-fondo').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
@@ -1304,6 +1384,8 @@
     if (d.url) { abrir(d.url); return; }
     if (d.song) { abrirDetalle('cancion', d.song); return; }
     if (d.ev) { abrirDetalle('evento', d.ev); return; }
+    if (d.avico) { guardarFoto(`icono:${d.avico}:${S.colorIcono || ''}`, 'Icono guardado'); return; }
+    if (d.avcol) { S.colorIcono = d.avcol; render(); return; }
     if (d.sec) { abrirDetalle('seccion', d.sec); return; }
     if (d.prog) {
       const c = S.detalle && cancion(S.detalle.id);
@@ -1369,6 +1451,9 @@
       case 'clear-day': S.diaSel = null; render(); break;
       case 'fondo': document.getElementById('pick-fondo').click(); break;
       case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
+      case 'av-foto': document.getElementById('pick-avatar').click(); break;
+      case 'av-iconos': S.verIconos = !S.verIconos; render(); break;
+      case 'av-quitar': guardarFoto('', 'Foto quitada'); break;
       case 'metro-play': if (Metro.on) Metro.stop(); else Metro.start(); refrescarMetro(); break;
       case 'metro-tap': Metro.tap(); refrescarMetro(); break;
       case 'tuner':

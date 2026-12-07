@@ -397,3 +397,17 @@ html:has(body.con-fondo) { background: var(--bg); }
 .cuerdas span.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .cuerdas span.on small { color: #fff; }
 .tuner .btn { width: 100%; }
+
+/* ---------- Fotos de perfil ---------- */
+.av { display: inline-grid; place-items: center; border-radius: 50%; object-fit: cover; color: #fff; font-weight: 800; flex: none; line-height: 1; overflow: hidden; vertical-align: middle; }
+.att-p { display: flex; align-items: center; gap: 10px; }
+.eq-head .att-p b { margin: 0; }
+.av-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 10px; }
+.av-grid button { aspect-ratio: 1; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); font-size: 22px; }
+.av-colores { display: flex; gap: 8px; margin-top: 10px; justify-content: center; }
+.av-colores button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; }
+.av-colores button.on { border-color: var(--text); }
+.votantes { display: flex; gap: 4px; flex-wrap: wrap; }
+.vt { border-radius: 50%; padding: 2px; }
+.vt.ok { box-shadow: 0 0 0 2px #0f9d58; } .vt.bad { box-shadow: 0 0 0 2px #d93025; }
+.tabla thead td { line-height: 1.3; }
