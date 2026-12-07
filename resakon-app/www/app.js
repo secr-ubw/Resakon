@@ -324,7 +324,7 @@
       respuesta: norm(r.respuesta), detalle: String(r.detalle || '')
     }));
     const locales = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, planes = {}, actas = {}, entradas = {}, objetivos = {};
     for (const r of [...filas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
@@ -335,16 +335,21 @@
       if (r.tipo === 'encuesta' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) encuestas[r.ensayo] = r;
       if (r.tipo === 'disp' && r.ensayo) (disp[r.ensayo] = disp[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'cumple') { if (/^\d{1,2}\/\d{1,2}$/.test(r.detalle)) cumples[r.nombre] = r.detalle; else delete cumples[r.nombre]; }
+      if (r.tipo === 'plan' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) planes[r.ensayo] = r;
+      if (r.tipo === 'objetivo' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) objetivos[r.ensayo] = r;
+      if (r.tipo === 'acta' && r.ensayo) actas[r.ensayo] = r;
+      if (r.tipo === 'entradas' && r.ensayo) (entradas[r.ensayo] = entradas[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'tarea' && r.ensayo) ((tareas[r.ensayo] = tareas[r.ensayo] || {})[r.respuesta] = r);
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
       .filter(l => !pracHoja.some(h => h.nombre === l.nombre && h.cancion === l.cancion && h.min === l.min && Math.abs(h.t - l.t) < 10 * 60000));
     S.practica = [...pracHoja, ...pracLocal].filter(p => p.nombre && p.min > 0);
     aplicarSetlists();
+    try { comprobarLogrosNuevos(); } catch { /* nada */ }
     procesarExtras();
     S.equipo = { ...(DEF.equipo || {}), ...equipo };
   }
@@ -787,10 +792,12 @@
       const nom = NOTAS[((r % 12) + 12) % 12], oct = Math.floor(r / 12) - 1;
       nota.innerHTML = `${nom}<small>${oct}</small><em>${NOTAS_ES[nom]}</em>`;
       hz.textContent = f.toFixed(1) + ' Hz';
-      ag.style.transform = `rotate(${Math.max(-50, Math.min(50, cents)) * 0.9}deg)`;
-      const ok = Math.abs(cents) <= 5; ag.className = ok ? 'ok' : Math.abs(cents) <= 15 ? 'casi' : 'mal';
-      est.textContent = ok ? '¡Afinada!' : cents < 0 ? `Baja ${-cents} cents · aprieta` : `Alta ${cents} cents · afloja`;
-      const cerca = CUERDAS[this.modo].reduce((m, x) => Math.abs(Math.log2(f / x[1])) < Math.abs(Math.log2(f / m[1])) ? x : m);
+      const cerca = cuerdasActuales().reduce((m, x) => Math.abs(Math.log2(f / x[1])) < Math.abs(Math.log2(f / m[1])) ? x : m);
+      const cObj = Math.round(1200 * Math.log2(f / cerca[1]));
+      const usa = Math.abs(cObj) <= 100 ? cObj : cents;      // cerca de una cuerda: mide contra esa cuerda
+      ag.style.transform = `rotate(${Math.max(-50, Math.min(50, usa)) * 0.9}deg)`;
+      const ok = Math.abs(usa) <= 5; ag.className = ok ? 'ok' : Math.abs(usa) <= 15 ? 'casi' : 'mal';
+      est.textContent = (ok ? '¡Afinada!' : usa < 0 ? `Baja ${-usa} cents · aprieta` : `Alta ${usa} cents · afloja`) + (Math.abs(cObj) <= 100 ? ` (cuerda ${cerca[0].replace(/\d/, '')})` : '');
       document.querySelectorAll('.cuerdas span').forEach(s => s.classList.toggle('on', s.dataset.c === cerca[0]));
     }
   };
@@ -798,15 +805,16 @@
     if (!Tuner.on && !Tuner.modoElegido) Tuner.modo = S.perfil.inst === 'bajo' ? 'bajo' : 'guitarra';
     return `<h1 class="h-title" style="margin:6px 0 12px">Afinador</h1>
       <div class="seg">${[['guitarra', 'Guitarra'], ['bajo', 'Bajo']].map(([k, l]) => `<button class="${Tuner.modo === k ? 'on' : ''}" data-tmodo="${k}">${l}</button>`).join('')}</div>
+      <div class="seg" style="margin-top:8px">${Object.keys(AFINACIONES[Tuner.modo]).map(a => `<button class="${(Tuner.afinacion || 'Estándar') === a ? 'on' : ''}" data-taf="${esc(a)}">${esc(a)}</button>`).join('')}</div>
       <div class="tuner">
         <div class="dial"><div id="tu-aguja"></div><span class="m0"></span></div>
         <div id="tu-nota" class="tu-nota">—</div>
         <div id="tu-est" class="tu-est"></div>
         <div id="tu-hz" class="hint" style="text-align:center">${Tuner.on ? 'Toca una cuerda…' : 'Pulsa empezar y deja que la app use el micro'}</div>
-        <div class="cuerdas">${CUERDAS[Tuner.modo].map(([n]) => `<span data-c="${n}">${n.replace(/\d/, '')}<small>${n.match(/\d/)[0]}</small></span>`).join('')}</div>
+        <div class="cuerdas">${cuerdasActuales().map(([n]) => `<span data-c="${n}">${n.replace(/\d/, '')}<small>${n.match(/\d/)[0]}</small></span>`).join('')}</div>
         <button class="btn" data-act="tuner" style="margin-top:14px">${Tuner.on ? '■ Parar' : '🎤 Empezar a afinar'}</button>
       </div>
-      <p class="hint">Afinación estándar (La = 440 Hz). Funciona mejor cerca del ampli o de la guitarra acústica, sin ruido alrededor.</p>`;
+      <p class="hint">Afinación: ${esc(Tuner.afinacion || 'Estándar')} (La = 440 Hz). Funciona mejor cerca del ampli o de la guitarra acústica, sin ruido alrededor.</p>`;
   }
 
   /* ---------- Drive de la banda ---------- */
@@ -896,6 +904,8 @@
         ${tile('salas', 'Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`, '🏟️')}
         ${tile('practica', 'Práctica', (() => { const m = (S.practica || []).filter(p => p.t >= inicioSemana()).reduce((t, p) => t + p.min, 0); return m ? `${m} min esta semana` : 'Nadie esta semana'; })(), '💪')}
         ${tile('estadisticas', 'Asistencia', 'Quién viene más', '📊')}
+        ${tile('ensayadas', 'Ensayadas', 'Qué canciones se olvidan', '🔁')}
+        ${tile('logros', 'Logros', S.perfil.nombre ? `${logrosDe(S.perfil.nombre).filter(l => l.ok).length} conseguidos` : 'Medallas', '🏅')}
         ${tile('galeria', 'Galería', `${S.galeria.length} enlaces`, '📸')}
         ${idDrive() ? tile('drive', 'Drive', 'Carpeta de la banda', '📁') : ''}
         ${tile('ficha', 'Ficha pública', 'Para salas y redes', '🪪')}
@@ -911,11 +921,11 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
-  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); }
+  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); if (typeof cerrarPractica === 'function') cerrarPractica(); if (typeof cerrarPlan === 'function') cerrarPlan(); }
 
   /* ================= TANDA 3: setlist, letras, práctica, grabadora, estadísticas, tareas, rider, novedades ================= */
   const esAdmin = () => !!S.perfil.nombre && S.perfil.nombre === (CFG.admin || 'Samuel');
@@ -1002,9 +1012,9 @@
     return String(txt || '').split(/\r?\n/).map(linea => {
       const toks = linea.trim().split(/\s+/).filter(Boolean);
       if (toks.length && toks.every(t => RE_ACORDE.test(t))) {
-        return `<div class="l-acordes">${esc(linea.replace(/\S+/g, t => transponer(t, semis)))}</div>`;
+        return `<div class="l-acordes">${esc(linea).replace(/\S+/g, t => { const x = transponer(t, semis); return `<span class="acb" data-acorde="${esc(x)}">${esc(x)}</span>`; })}</div>`;
       }
-      const conInline = esc(linea).replace(/\[([^\]]+)\]/g, (_, a) => `<b class="ac">${esc(transponer(a, semis))}</b>`);
+      const conInline = esc(linea).replace(/\[([^\]]+)\]/g, (_, a) => `<b class="ac acb" data-acorde="${esc(transponer(a, semis))}">${esc(transponer(a, semis))}</b>`);
       return `<div class="l-texto">${conInline || '&nbsp;'}</div>`;
     }).join('');
   }
@@ -1319,6 +1329,7 @@
           <div class="esc-meta">${[c.tono && c.tono !== 'Original' ? 'Tono ' + c.tono : '', c.bpm ? c.bpm + ' bpm' : '', c.duracion].filter(Boolean).map(esc).join(' · ')}
             ${c.bpm ? '<i class="esc-pulso" id="esc-pulso"></i>' : ''}</div>
           ${c.explicacion ? `<div class="esc-notas">${esc(c.explicacion)}</div>` : ''}
+          ${store.get('nota:' + c.id, '') ? `<div class="esc-notas mia">✍️ ${esc(store.get('nota:' + c.id, ''))}</div>` : ''}
           ${c.letra ? `<div class="esc-letra">${letraHTML(c.letra, 0)}</div>` : ''}
         </div>` : '<div class="esc-cancion"><h1>¡Fin del set! 🤘</h1></div>'}
       <div class="esc-bottom"><button data-act="esc-ant" ${Esc.i === 0 ? 'disabled' : ''}>◀</button>
@@ -1457,6 +1468,371 @@
     if (!S.medios.length) return '';
     return `<div class="section-label"><span>Del Drive</span><small>${S.medios.length} fotos y vídeos</small></div>
       <div class="mgrid">${S.medios.map(f => `<button data-url="${esc(f.ver)}"><img loading="lazy" src="https://drive.google.com/thumbnail?id=${esc(f.id)}&sz=w300" alt="">${f.tipo.startsWith('video/') ? '<i>▶</i>' : ''}</button>`).join('')}</div>`;
+  }
+
+  /* ================= TANDA 5: práctica con YouTube, acordes, afinaciones, notas, plan y acta, entradas, logros ================= */
+
+  /* ---------- Reproductor de práctica (YouTube con velocidad y bucle A–B) ---------- */
+  function idYoutube(u) {
+    const m = String(u || '').match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : '';
+  }
+  const Prac = { player: null, id: '', a: null, b: null, loop: false, vel: 1, timer: 0, listo: false };
+  function cargarApiYT() {
+    if (window.YT && window.YT.Player) return Promise.resolve();
+    return new Promise((ok, ko) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { if (prev) try { prev(); } catch { /* nada */ } ok(); };
+      const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => ko(new Error('sin conexión con YouTube'));
+      document.head.appendChild(s);
+      setTimeout(() => ko(new Error('YouTube no responde')), 15000);
+    });
+  }
+  function practicaHTML(r) {
+    const c = cancion(r.cancion);
+    return `<div class="panel-inner">
+      <button class="back" data-act="close">${svg('back')} Volver</button>
+      <h1 class="h-title" style="margin:6px 0 2px">Practicar</h1>
+      <div class="hint" style="margin:0 0 10px">${esc(c ? c.titulo : '')} · ${esc(r.titulo || 'Vídeo')}</div>
+      <div class="yt-wrap"><div id="yt-player"></div></div>
+      <div id="yt-error" class="hint" style="color:#d93025"></div>
+      <div class="section-label"><span>Velocidad</span><small id="yt-vel">${Prac.vel}×</small></div>
+      <div class="seg">${[0.5, 0.75, 0.85, 1].map(v => `<button class="${Prac.vel === v ? 'on' : ''}" data-yvel="${v}">${v}×</button>`).join('')}</div>
+      <div class="section-label"><span>Bucle A–B</span><small id="yt-ab">${abTexto()}</small></div>
+      <div class="rsvp cuatro"><button data-act="yt-a">Marcar A</button><button data-act="yt-b">Marcar B</button>
+        <button class="${Prac.loop ? 'on ok' : ''}" data-act="yt-loop">${Prac.loop ? '🔁 Activo' : '🔁 Bucle'}</button><button data-act="yt-borrar">Borrar</button></div>
+      <div class="rsvp cuatro" style="margin-top:8px"><button data-act="yt-atras">⏪ 5 s</button><button data-act="yt-play">⏯</button><button data-act="yt-adelante">5 s ⏩</button><button data-act="yt-ira">Ir a A</button></div>
+      <p class="hint">Marca A al empezar el trozo difícil y B al acabarlo, activa el bucle y ve subiendo la velocidad cuando te salga. Si el vídeo no carga aquí, ábrelo en YouTube (ahí también puedes cambiar la velocidad).</p>
+      ${linkBtn(r.url, 'Abrir en YouTube', 'Por si no se ve aquí', 'play', true)}
+    </div>`;
+  }
+  const mmss = (t) => t == null ? '—' : `${Math.floor(t / 60)}:${pad(Math.floor(t % 60))}`;
+  const abTexto = () => `A ${mmss(Prac.a)} · B ${mmss(Prac.b)}`;
+  async function abrirPractica(r) {
+    Prac.id = idYoutube(r.url); Prac.a = Prac.b = null; Prac.loop = false; Prac.listo = false;
+    S.practicaRec = r; abrirDetalle('ytprac', r.url);
+    try {
+      await cargarApiYT();
+      Prac.player = new YT.Player('yt-player', {
+        videoId: Prac.id, width: '100%', height: '100%',
+        playerVars: { playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+        events: {
+          onReady: () => { Prac.listo = true; try { Prac.player.setPlaybackRate(Prac.vel); } catch { /* nada */ } },
+          onError: (e) => { const el = document.getElementById('yt-error'); if (el) el.textContent = e.data === 101 || e.data === 150 ? 'Este vídeo no se deja ver dentro de otras apps: ábrelo en YouTube.' : 'No se pudo cargar el vídeo.'; }
+        }
+      });
+      clearInterval(Prac.timer);
+      Prac.timer = setInterval(() => {
+        if (!Prac.listo || !Prac.loop || Prac.a == null || Prac.b == null) return;
+        try { if (Prac.player.getCurrentTime() >= Prac.b) Prac.player.seekTo(Prac.a, true); } catch { /* nada */ }
+      }, 150);
+    } catch (e) { const el = document.getElementById('yt-error'); if (el) el.textContent = 'No se pudo cargar YouTube: ' + e.message; }
+  }
+  function cerrarPractica() { clearInterval(Prac.timer); try { Prac.player && Prac.player.destroy(); } catch { /* nada */ } Prac.player = null; Prac.listo = false; }
+  const ytT = () => { try { return Prac.player.getCurrentTime(); } catch { return 0; } };
+
+  /* ---------- Diagramas de acordes ---------- */
+  const INTERVALOS = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], sus2: [0, 2, 7], sus4: [0, 5, 7],
+    dim: [0, 3, 6], dim7: [0, 3, 6, 9], aug: [0, 4, 8], 5: [0, 7], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9], 9: [0, 4, 7, 10, 14], add9: [0, 4, 7, 14], m9: [0, 3, 7, 10, 14], m7b5: [0, 3, 6, 10] };
+  function analizarAcorde(ac) {
+    const m = String(ac).match(/^([A-G](?:#|b)?)(.*?)(?:\/([A-G](?:#|b)?))?$/); if (!m) return null;
+    let q = m[2].replace(/^min/, 'm').replace(/^M7/, 'maj7').replace(/^maj$/, '').replace(/^ø/, 'm7b5').replace(/^°/, 'dim').replace(/^\+/, 'aug');
+    if (!(q in INTERVALOS)) { if (q.startsWith('m7')) q = 'm7'; else if (q.startsWith('maj')) q = 'maj7'; else if (q.startsWith('m')) q = 'm'; else if (q.startsWith('7')) q = '7'; else if (q.startsWith('sus')) q = 'sus4'; else q = ''; }
+    const idx = (n) => NOTAS_S.indexOf(BEMOL[n] || n);
+    return { raiz: idx(m[1]), q, bajo: m[3] ? idx(m[3]) : -1, nombre: ac };
+  }
+  // Posiciones abiertas típicas (cuerdas de 6.ª a 1.ª; -1 = no se toca)
+  const ABIERTOS = {
+    C: [-1, 3, 2, 0, 1, 0], D: [-1, -1, 0, 2, 3, 2], E: [0, 2, 2, 1, 0, 0], G: [3, 2, 0, 0, 0, 3], A: [-1, 0, 2, 2, 2, 0],
+    Am: [-1, 0, 2, 2, 1, 0], Dm: [-1, -1, 0, 2, 3, 1], Em: [0, 2, 2, 0, 0, 0],
+    C7: [-1, 3, 2, 3, 1, 0], D7: [-1, -1, 0, 2, 1, 2], E7: [0, 2, 0, 1, 0, 0], G7: [3, 2, 0, 0, 0, 1], A7: [-1, 0, 2, 0, 2, 0], B7: [-1, 2, 1, 2, 0, 2],
+    Am7: [-1, 0, 2, 0, 1, 0], Dm7: [-1, -1, 0, 2, 1, 1], Em7: [0, 2, 0, 0, 0, 0],
+    Cmaj7: [-1, 3, 2, 0, 0, 0], Dmaj7: [-1, -1, 0, 2, 2, 2], Fmaj7: [-1, -1, 3, 2, 1, 0], Gmaj7: [3, 2, 0, 0, 0, 2], Amaj7: [-1, 0, 2, 1, 2, 0],
+    Asus2: [-1, 0, 2, 2, 0, 0], Asus4: [-1, 0, 2, 2, 3, 0], Dsus2: [-1, -1, 0, 2, 3, 0], Dsus4: [-1, -1, 0, 2, 3, 3], Esus4: [0, 2, 2, 2, 0, 0], Cadd9: [-1, 3, 2, 0, 3, 0]
+  };
+  const FORMA_E = { '': [0, 2, 2, 1, 0, 0], m: [0, 2, 2, 0, 0, 0], 7: [0, 2, 0, 1, 0, 0], m7: [0, 2, 0, 0, 0, 0], maj7: [0, -1, 1, 1, 0, -1], sus4: [0, 2, 2, 2, 0, 0], 5: [0, 2, 2, -1, -1, -1], 6: [0, 2, 2, 1, 2, 0], m6: [0, 2, 2, 0, 2, 0] };
+  const FORMA_A = { '': [-1, 0, 2, 2, 2, 0], m: [-1, 0, 2, 2, 1, 0], 7: [-1, 0, 2, 0, 2, 0], m7: [-1, 0, 2, 0, 1, 0], maj7: [-1, 0, 2, 1, 2, 0], sus2: [-1, 0, 2, 2, 0, 0],
+    sus4: [-1, 0, 2, 2, 3, 0], 5: [-1, 0, 2, 2, -1, -1], dim: [-1, 0, 1, 2, 1, -1], aug: [-1, 0, 3, 2, 2, 1], 6: [-1, 0, 2, 2, 2, 2], m6: [-1, 0, 2, 2, 1, 2], add9: [-1, 0, 2, 4, 2, 0], m7b5: [-1, 0, 1, 0, 1, -1], dim7: [-1, 0, 1, 2, 1, 2] };
+  const SIMPLE = { 9: '7', m9: 'm7', add9: '', dim7: 'dim', m7b5: 'm7' };
+  function posicionGuitarra(a) {
+    const nombreBase = NOTAS_S[a.raiz] + a.q;
+    const conBemol = Object.keys(BEMOL).find(k => BEMOL[k] === NOTAS_S[a.raiz]);
+    if (ABIERTOS[nombreBase]) return ABIERTOS[nombreBase];
+    if (conBemol && ABIERTOS[conBemol + a.q]) return ABIERTOS[conBemol + a.q];
+    const q = a.q;
+    const fE = (a.raiz - 4 + 12) % 12, fA = (a.raiz - 9 + 12) % 12;
+    const forma = (F, f) => F.map(x => x < 0 ? -1 : x + f);
+    const opE = FORMA_E[q] || FORMA_E[SIMPLE[q]], opA = FORMA_A[q] || FORMA_A[SIMPLE[q]];
+    if (opE && (!opA || fE <= fA)) return forma(opE, fE);
+    if (opA) return forma(opA, fA);
+    return forma(FORMA_E[''], fE);
+  }
+  function svgGuitarra(pos) {
+    const tocadas = pos.filter(x => x > 0); const min = tocadas.length ? Math.min(...tocadas) : 1, max = tocadas.length ? Math.max(...tocadas) : 1;
+    const ini = max <= 4 ? 1 : min; const filas = 5;
+    const X = (i) => 18 + i * 16, Y = (f) => 22 + (f - ini + 0.5) * 18;
+    let s = `<svg viewBox="0 0 116 124" class="diag">`;
+    s += ini === 1 ? `<rect x="17" y="20" width="82" height="4" fill="currentColor"/>` : `<text x="4" y="${Y(ini) + 4}" font-size="10" fill="currentColor">${ini}</text>`;
+    for (let f = 0; f <= filas; f++) s += `<line x1="18" y1="${22 + f * 18}" x2="98" y2="${22 + f * 18}" stroke="currentColor" stroke-opacity=".35"/>`;
+    for (let i = 0; i < 6; i++) s += `<line x1="${X(i)}" y1="22" x2="${X(i)}" y2="${22 + filas * 18}" stroke="currentColor" stroke-opacity=".6"/>`;
+    pos.forEach((p, i) => {
+      if (p < 0) s += `<text x="${X(i)}" y="14" font-size="10" text-anchor="middle" fill="currentColor">✕</text>`;
+      else if (p === 0) s += `<circle cx="${X(i)}" cy="10" r="4" fill="none" stroke="currentColor"/>`;
+      else s += `<circle cx="${X(i)}" cy="${Y(p)}" r="6" fill="#1f4fff"/>`;
+    });
+    return s + `</svg>`;
+  }
+  function svgPiano(notas, raiz) {
+    const blancas = [0, 2, 4, 5, 7, 9, 11], negras = [1, 3, 6, 8, 10], posNegra = { 1: 1, 3: 2, 6: 4, 8: 5, 10: 6 };
+    const on = new Set(notas.map(n => n % 24));
+    let s = `<svg viewBox="0 0 196 70" class="diag piano">`;
+    for (let o = 0; o < 2; o++) blancas.forEach((b, i) => { const n = b + o * 12, x = (o * 7 + i) * 14;
+      s += `<rect x="${x}" y="0" width="14" height="68" rx="2" fill="${on.has(n) ? (n % 12 === raiz ? '#1f4fff' : '#8fb0ff') : '#fff'}" stroke="#0b1030" stroke-opacity=".4"/>`; });
+    for (let o = 0; o < 2; o++) negras.forEach(b => { const n = b + o * 12, x = (o * 7 + posNegra[b]) * 14 - 4.5;
+      s += `<rect x="${x}" y="0" width="9" height="42" rx="1.5" fill="${on.has(n) ? (n % 12 === raiz ? '#1f4fff' : '#5f86ff') : '#0b1030'}"/>`; });
+    return s + `</svg>`;
+  }
+  function svgBajo(notasPc, raiz) {
+    const cuerdas = [7, 2, 9, 4]; // G D A E (de arriba abajo)
+    let s = `<svg viewBox="0 0 230 72" class="diag bajo">`;
+    for (let f = 0; f <= 12; f++) s += `<line x1="${10 + f * 17.5}" y1="8" x2="${10 + f * 17.5}" y2="62" stroke="currentColor" stroke-opacity="${f === 0 ? .9 : .25}" stroke-width="${f === 0 ? 3 : 1}"/>`;
+    [3, 5, 7, 9].forEach(f => s += `<circle cx="${10 + (f - .5) * 17.5}" cy="68" r="1.6" fill="currentColor" opacity=".4"/>`);
+    s += `<circle cx="${10 + 11.5 * 17.5}" cy="68" r="1.6" fill="currentColor" opacity=".4"/>`;
+    cuerdas.forEach((c0, i) => { const y = 12 + i * 16;
+      s += `<line x1="10" y1="${y}" x2="220" y2="${y}" stroke="currentColor" stroke-opacity=".6"/>`;
+      for (let f = 0; f <= 12; f++) { const n = (c0 + f) % 12; if (!notasPc.includes(n)) continue;
+        const x = f === 0 ? 4 : 10 + (f - .5) * 17.5;
+        s += n === raiz ? `<circle cx="${x}" cy="${y}" r="5.5" fill="#1f4fff"/>` : `<circle cx="${x}" cy="${y}" r="4.5" fill="none" stroke="#1f4fff" stroke-width="1.6"/>`; } });
+    return s + `</svg>`;
+  }
+  function verAcorde(nombre) {
+    const a = analizarAcorde(nombre); if (!a || a.raiz < 0) return;
+    const ints = INTERVALOS[a.q] || INTERVALOS[''];
+    const notas = ints.map(i => a.raiz + i);
+    const pc = [...new Set(notas.map(n => n % 12))];
+    const nombres = pc.map(n => `${NOTAS_S[n]} (${NOTAS_ES[NOTAS_S[n]]})`).join(' · ');
+    const inst = S.perfil.inst;
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="modal-in">
+      <div class="eq-head"><b style="text-transform:none;font-size:28px">${esc(nombre)}</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      <p class="hint" style="margin:0 0 10px">Notas: ${esc(nombres)}${a.bajo >= 0 ? ` · bajo en ${esc(NOTAS_S[a.bajo])}` : ''}</p>
+      <div class="diags ${inst === 'bajo' ? 'bajo-primero' : inst === 'teclado' ? 'piano-primero' : ''}">
+        <div class="dg-g"><small>Guitarra</small>${svgGuitarra(posicionGuitarra(a))}</div>
+        <div class="dg-p"><small>Piano (azul fuerte = raíz)</small>${svgPiano(notas, a.raiz)}</div>
+        <div class="dg-b"><small>Bajo: raíz rellena, resto de notas en círculo</small>${svgBajo(a.bajo >= 0 ? [...pc, a.bajo] : pc, a.bajo >= 0 ? a.bajo : a.raiz)}</div>
+      </div></div>`;
+    m.classList.add('open');
+  }
+
+  /* ---------- Afinaciones alternativas ---------- */
+  const frecNota = (n) => { const m = n.match(/^([A-G]#?)(\d)$/); return 440 * Math.pow(2, (NOTAS_S.indexOf(m[1]) + (+m[2] + 1) * 12 - 69) / 12); };
+  const AFINACIONES = {
+    guitarra: { 'Estándar': ['E2', 'A2', 'D3', 'G3', 'B3', 'E4'], 'Drop D': ['D2', 'A2', 'D3', 'G3', 'B3', 'E4'], 'Medio tono abajo': ['D#2', 'G#2', 'C#3', 'F#3', 'A#3', 'D#4'],
+      'Un tono abajo': ['D2', 'G2', 'C3', 'F3', 'A3', 'D4'], 'Drop C#': ['C#2', 'G#2', 'C#3', 'F#3', 'A#3', 'D#4'], 'Open G': ['D2', 'G2', 'D3', 'G3', 'B3', 'D4'] },
+    bajo: { 'Estándar': ['E1', 'A1', 'D2', 'G2'], 'Drop D': ['D1', 'A1', 'D2', 'G2'], 'Medio tono abajo': ['D#1', 'G#1', 'C#2', 'F#2'], 'Un tono abajo': ['D1', 'G1', 'C2', 'F2'], '5 cuerdas': ['B0', 'E1', 'A1', 'D2', 'G2'] }
+  };
+  function cuerdasActuales() {
+    const af = AFINACIONES[Tuner.modo][Tuner.afinacion || 'Estándar'] || AFINACIONES[Tuner.modo]['Estándar'];
+    return af.map(n => [n, frecNota(n)]);
+  }
+
+  /* ---------- Mis notas por canción (privadas, en el móvil) ---------- */
+  function bloqueMisNotas(c) {
+    return `<div class="section-label"><span>Mis notas</span><small>Solo las ves tú</small></div>
+      <textarea class="inp" data-minota="${esc(c.id)}" rows="3" placeholder="Ej.: ojo al cambio del puente, entrar después del 4.º golpe…">${esc(store.get('nota:' + c.id, ''))}</textarea>`;
+  }
+
+  /* ---------- Plan del ensayo ---------- */
+  function planDe(e) {
+    const r = (S.planes || {})[claveEv(e)];
+    if (r) { try { return JSON.parse(r.detalle); } catch { /* nada */ } }
+    return null;
+  }
+  function planPropuesto(e) {
+    const ids = e.canciones.length ? e.canciones : S.data.canciones.slice(0, 6).map(c => c.id);
+    const total = e.inicio && e.fin ? (toDate(e.fecha, e.fin) - toDate(e.fecha, e.inicio)) / 60000 : 180;
+    const porCancion = Math.max(8, Math.floor((total - 30) / Math.max(1, ids.length)));
+    return [{ t: 'Montar y afinar', m: 15 }, ...ids.map(id => ({ t: cancion(id)?.titulo || id, m: porCancion })), { t: 'Repaso final y recoger', m: 15 }];
+  }
+  function bloquePlan(e) {
+    const plan = planDe(e);
+    if (!plan && !esAdmin()) return '';
+    const p = plan || [];
+    let reloj = e.inicio ? toDate(e.fecha, e.inicio) : null;
+    return `<div class="section-label"><span>Plan del ensayo</span><small>${p.length ? p.reduce((t, x) => t + (+x.m || 0), 0) + ' min' : ''}</small></div>
+      ${p.length ? `<div class="att-list">${p.map(b => { const h = reloj ? `${pad(reloj.getHours())}:${pad(reloj.getMinutes())}` : ''; if (reloj) reloj = new Date(reloj.getTime() + (+b.m || 0) * 60000);
+          return `<div class="att"><span><b>${esc(b.t)}</b><small>${h}</small></span><span class="chip">${+b.m || 0} min</span></div>`; }).join('')}</div>
+        <button class="btn" style="margin-top:10px" data-act="plan-empezar">▶ Empezar ensayo (temporizador)</button>` : '<p class="hint" style="margin-top:0">Aún no hay plan.</p>'}
+      ${esAdmin() ? `<button class="btn sec" style="margin-top:8px" data-act="plan-editar">${p.length ? '✏️ Editar plan' : '+ Crear plan del ensayo'}</button>` : ''}`;
+  }
+  function editorPlanHTML() {
+    const e = evento(S.editPlan.ev); if (!e) return '';
+    const total = S.editPlan.bloques.reduce((t, b) => t + (+b.m || 0), 0);
+    return `<div class="panel-inner">
+      <button class="back" data-act="close">${svg('back')} Volver</button>
+      <h1 class="h-title" style="margin:6px 0 4px">Plan del ensayo</h1>
+      <p class="hint" style="margin-top:0">${esc(cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'long' })))} · ${total} min en total${e.inicio && e.fin ? ` de ${Math.round((toDate(e.fecha, e.fin) - toDate(e.fecha, e.inicio)) / 60000)} disponibles` : ''}</p>
+      <div class="plan-ed">${S.editPlan.bloques.map((b, i) => `<div class="plan-row"><input class="inp" data-pt="${i}" value="${esc(b.t)}" placeholder="Qué se hace"><input class="inp" data-pm="${i}" type="number" min="1" max="180" value="${+b.m || 10}"><span>min</span><button class="mini" data-pquitar="${i}">✕</button></div>`).join('')}</div>
+      <div class="btns2" style="margin-top:10px"><button class="btn sec" data-act="plan-mas">+ Añadir paso</button><button class="btn sec" data-act="plan-propuesta">Propuesta automática</button></div>
+      <button class="btn" style="margin-top:10px" data-act="plan-guardar">${S.guardando ? 'Guardando…' : 'Guardar plan'}</button>
+    </div>`;
+  }
+  function leerEditorPlan() {
+    S.editPlan.bloques.forEach((b, i) => { const t = document.querySelector(`[data-pt="${i}"]`), m = document.querySelector(`[data-pm="${i}"]`); if (t) b.t = t.value; if (m) b.m = Math.max(1, parseInt(m.value, 10) || 1); });
+  }
+  const Plan = { ev: null, i: 0, fin: 0, pausa: 0, timer: 0, lock: null };
+  function planRunHTML() {
+    const e = evento(Plan.ev); const p = e ? planDe(e) || [] : [];
+    const b = p[Plan.i]; const sig = p[Plan.i + 1];
+    const queda = Plan.pausa || Math.max(0, Plan.fin - Date.now());
+    return `<div class="escena">
+      <div class="esc-top"><button data-act="close">✕</button><span>Paso ${Math.min(Plan.i + 1, p.length)} / ${p.length}</span><span></span><button data-act="plan-pausa">${Plan.pausa ? '▶' : '⏸'}</button></div>
+      ${b ? `<div class="esc-cancion"><div class="esc-n">AHORA</div><h1>${esc(b.t)}</h1>
+          <div class="plan-cuenta ${queda < 60000 ? 'casi' : ''}" id="plan-cuenta">${mmss(queda / 1000)}</div>
+          <div class="bar" style="margin-top:14px;background:#1b2244"><i id="plan-bar" style="width:${100 - queda / ((+b.m || 1) * 600)}%"></i></div></div>`
+        : '<div class="esc-cancion"><h1>¡Ensayo terminado! 🤘</h1></div>'}
+      <div class="esc-bottom"><button data-act="plan-ant" ${Plan.i === 0 ? 'disabled' : ''}>◀</button><div class="esc-sig">${sig ? 'Después: <b>' + esc(sig.t) + '</b> (' + sig.m + ' min)' : b ? 'Último paso' : ''}</div><button data-act="plan-sig" ${!b ? 'disabled' : ''}>▶</button></div>
+    </div>`;
+  }
+  function pitido() {
+    try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.25, 0.5].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.4, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.2); o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.22); }); setTimeout(() => ctx.close(), 1200); } catch { /* nada */ }
+    try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch { /* nada */ }
+  }
+  function planIr(i) {
+    const e = evento(Plan.ev); const p = e ? planDe(e) || [] : [];
+    Plan.i = Math.max(0, Math.min(i, p.length)); Plan.pausa = 0;
+    Plan.fin = p[Plan.i] ? Date.now() + (+p[Plan.i].m || 1) * 60000 : 0;
+    pintarPlan();
+  }
+  function pintarPlan() { const pn = document.getElementById('panel'); pn.innerHTML = planRunHTML(); }
+  function planTick() {
+    if (Plan.pausa || !Plan.fin) return;
+    const queda = Plan.fin - Date.now();
+    const c = document.getElementById('plan-cuenta'); if (c) { c.textContent = mmss(Math.max(0, queda) / 1000); c.classList.toggle('casi', queda < 60000); }
+    const e = evento(Plan.ev); const b = e && (planDe(e) || [])[Plan.i];
+    const bar = document.getElementById('plan-bar'); if (bar && b) bar.style.width = Math.min(100, 100 - queda / ((+b.m || 1) * 600)) + '%';
+    if (queda <= 0) { pitido(); toast('⏰ ¡Tiempo! Siguiente paso'); planIr(Plan.i + 1); }
+  }
+  function cerrarPlan() { clearInterval(Plan.timer); Plan.timer = 0; Plan.fin = 0; try { Plan.lock && Plan.lock.release(); } catch { /* nada */ } Plan.lock = null; }
+
+  /* ---------- Acta del ensayo ---------- */
+  function actaDe(e) { const r = (S.actas || {})[claveEv(e)]; if (!r) return null; try { return { ...JSON.parse(r.detalle), autor: r.nombre, t: r.t }; } catch { return null; } }
+  function bloqueActa(e) {
+    if (e.fecha > isoDay(new Date())) return '';
+    const a = actaDe(e);
+    return `<div class="section-label"><span>Acta del ensayo</span>${a ? `<small>por ${esc(apodoDe(a.autor))}</small>` : ''}</div>
+      ${a ? `<div class="acta">
+          ${a.bien ? `<div><b>👍 Salió bien</b><p>${esc(a.bien)}</p></div>` : ''}
+          ${a.repasar ? `<div><b>🔁 A repasar</b><p>${esc(a.repasar)}</p></div>` : ''}
+          ${a.deberes ? `<div><b>📝 Deberes</b><p>${esc(a.deberes)}</p></div>` : ''}
+          ${a.canciones && a.canciones.length ? `<div><b>🎵 Se ensayó</b><p>${a.canciones.map(id => esc(cancion(id)?.titulo || id)).join(', ')}</p></div>` : ''}
+        </div>` : '<p class="hint" style="margin-top:0">Nadie ha escrito el acta todavía.</p>'}
+      ${respuestasOK() && S.perfil.nombre ? `<button class="btn sec" style="margin-top:8px" data-act="acta-editar">${a ? '✏️ Editar acta' : '+ Escribir acta'}</button>` : ''}`;
+  }
+  function editorActaHTML() {
+    const e = evento(S.editActa); if (!e) return '';
+    const a = actaDe(e) || {};
+    const sel = new Set(a.canciones || e.canciones);
+    return `<div class="panel-inner">
+      <button class="back" data-act="close">${svg('back')} Volver</button>
+      <h1 class="h-title" style="margin:6px 0 4px">Acta del ensayo</h1>
+      <p class="hint" style="margin-top:0">${esc(cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'long' })))}</p>
+      <form class="form" onsubmit="return false">
+        <label>👍 Qué salió bien<textarea id="acta-bien" rows="3">${esc(a.bien || '')}</textarea></label>
+        <label>🔁 Qué hay que repasar<textarea id="acta-repasar" rows="3">${esc(a.repasar || '')}</textarea></label>
+        <label>📝 Deberes (quién practica qué)<textarea id="acta-deberes" rows="3" placeholder="Juan: el solo de By the Way a 0,75×…">${esc(a.deberes || '')}</textarea></label>
+        <div class="lbl">🎵 Canciones que se ensayaron</div>
+        <div id="acta-canc" class="checks">${S.data.canciones.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}" ${sel.has(c.id) ? 'checked' : ''}><span>${c.orden}. ${esc(c.titulo)}</span></label>`).join('')}</div>
+        <button class="btn" data-act="acta-guardar">${S.guardando ? 'Guardando…' : 'Guardar acta'}</button>
+      </form></div>`;
+  }
+
+  /* ---------- Canciones más y menos ensayadas ---------- */
+  function seccionEnsayadas() {
+    const hoy = isoDay(new Date());
+    const pasados = S.data.eventos.filter(e => e.fecha <= hoy && e.tipo !== 'concierto');
+    const cuenta = {}, ultima = {};
+    pasados.forEach(e => { const a = actaDe(e); const ids = a && a.canciones ? a.canciones : e.canciones;
+      ids.forEach(id => { cuenta[id] = (cuenta[id] || 0) + 1; if (!ultima[id] || ultima[id] < e.fecha) ultima[id] = e.fecha; }); });
+    const filas = S.data.canciones.map(c => ({ c, n: cuenta[c.id] || 0, ult: ultima[c.id] })).sort((a, b) => b.n - a.n);
+    const max = Math.max(1, ...filas.map(f => f.n));
+    const olvidadas = filas.filter(f => f.c.estado && norm(f.c.estado).startsWith('impres') && (!f.ult || (new Date() - toDate(f.ult)) / DIA > 14));
+    return `<h1 class="h-title" style="margin:6px 0 4px">Ensayadas</h1>
+      <p class="hint" style="margin-top:0">Cuántas veces ha salido cada canción en los ensayos (según el acta o, si no hay, las canciones asignadas a cada ensayo).</p>
+      ${olvidadas.length ? `<div class="aviso" style="margin-top:10px">⚠️ Imprescindibles sin ensayar en más de 2 semanas: <b>${olvidadas.map(f => esc(f.c.titulo)).join(', ')}</b></div>` : ''}
+      <div class="att-list" style="margin-top:12px">${filas.map(f => `<div class="att"><span><button class="lnk" style="display:block" data-song="${esc(f.c.id)}">${esc(f.c.titulo)}</button><small>${f.ult ? 'Última vez: ' + esc(fmt(toDate(f.ult), { day: 'numeric', month: 'short' })) : 'Nunca'}</small></span>
+        <span class="att-r" style="min-width:36%"><b>${f.n}×</b><span class="bar" style="width:100%"><i style="width:${f.n / max * 100}%"></i></span></span></div>`).join('')}</div>`;
+  }
+
+  /* ---------- Entradas vendidas ---------- */
+  function bloqueEntradas(e) {
+    if (e.tipo !== 'concierto') return '';
+    const r = (S.entradas || {})[claveEv(e)] || {};
+    const ms = CFG.miembros || [];
+    const total = ms.reduce((t, m) => t + (parseInt(r[m.nombre]?.respuesta, 10) || 0), 0);
+    const obj = parseInt(((S.objetivos || {})[claveEv(e)] || {}).respuesta, 10) || 0;
+    const mias = parseInt(r[S.perfil.nombre]?.respuesta, 10) || 0;
+    const pasado = e.fecha < isoDay(new Date());
+    return `<div class="section-label"><span>Entradas vendidas</span><small>${total}${obj ? ' de ' + obj : ''}</small></div>
+      <div class="dur"><div class="dur-top"><b>🎟️ ${total}</b><span>${obj ? `objetivo ${obj} · ${Math.round(total / obj * 100)}%` : 'sin objetivo'}</span></div>
+        ${obj ? `<div class="bar"><i style="width:${Math.min(100, total / obj * 100)}%"></i></div>` : ''}
+        ${!pasado && respuestasOK() && S.perfil.nombre ? `<div class="entr"><span>Las mías:</span><button class="mini" data-entr="-1">−</button><b id="entr-mias">${mias}</b><button class="mini" data-entr="1">+</button><button class="mini pri" data-act="entr-guardar">Guardar</button></div>` : ''}
+        ${esAdmin() ? `<div class="entr"><span>Objetivo:</span><input id="entr-obj" class="inp" type="number" min="0" value="${obj || ''}" style="width:90px;padding:8px"><button class="mini pri" data-act="obj-guardar">Fijar</button></div>` : ''}
+      </div>
+      <div class="att-list" style="margin-top:8px">${ms.filter(m => r[m.nombre]).map(m => `<div class="att"><span class="att-p">${avatar(m.nombre, 28)}<b>${esc(m.apodo || m.nombre)}</b></span><b>${parseInt(r[m.nombre].respuesta, 10) || 0}</b></div>`).join('')}</div>`;
+  }
+
+  /* ---------- Logros ---------- */
+  function logrosDe(nombre) {
+    const prac = (S.practica || []).filter(p => p.nombre === nombre);
+    const minTot = prac.reduce((t, p) => t + p.min, 0);
+    const rach = racha(nombre);
+    const canc = S.data.canciones;
+    const sabe = canc.filter(c => ((S.progreso || {})[c.id] || {})[nombre]?.respuesta === 'sabe').length;
+    const hoy = isoDay(new Date()); const mes = hoy.slice(0, 7);
+    const pasadosMes = S.data.eventos.filter(e => e.fecha < hoy && e.fecha.startsWith(mes));
+    const fueMes = pasadosMes.filter(e => ['si', 'tarde'].includes((((S.asis || {})[claveEv(e)] || {})[nombre] || {}).respuesta)).length;
+    const pasados = S.data.eventos.filter(e => e.fecha < hoy && Object.keys((S.asis || {})[claveEv(e)] || {}).length);
+    const fue = pasados.filter(e => ['si', 'tarde'].includes((((S.asis || {})[claveEv(e)] || {})[nombre] || {}).respuesta)).length;
+    const abiertas = (S.propuestas || []).filter(p => !p.cerrada);
+    const votadas = abiertas.filter(p => ((S.votos || {})[p.id] || {})[nombre]).length;
+    const entr = Object.values(S.entradas || {}).reduce((t, x) => t + (parseInt(x[nombre]?.respuesta, 10) || 0), 0);
+    const L = [
+      ['🎸', 'Primera práctica', 'Apunta tu primera práctica', prac.length > 0],
+      ['🔥', 'Racha de 3 días', 'Practica 3 días seguidos', rach >= 3],
+      ['🔥🔥', 'Semana imparable', 'Practica 7 días seguidos', rach >= 7],
+      ['⏱️', '10 horas', '10 horas de práctica en total', minTot >= 600],
+      ['⏱️⏱️', '50 horas', '50 horas de práctica en total', minTot >= 3000],
+      ['✅', 'Medio setlist', 'Márcate «Me la sé» en la mitad del setlist', canc.length && sabe >= canc.length / 2],
+      ['🏆', 'Setlist dominado', '«Me la sé» en todas las canciones', canc.length && sabe === canc.length],
+      ['📅', 'Mes perfecto', 'Ir a todos los ensayos del mes (mín. 2)', pasadosMes.length >= 2 && fueMes === pasadosMes.length],
+      ['🤝', 'Siempre presente', 'Asistencia del 90% o más (mín. 5 fechas)', pasados.length >= 5 && fue / pasados.length >= 0.9],
+      ['🗳️', 'Voto responsable', 'Votar todas las propuestas abiertas', abiertas.length > 0 && votadas === abiertas.length],
+      ['🎟️', 'Vendedor', 'Vender 10 entradas', entr >= 10],
+      ['📸', 'Con cara', 'Poner foto o icono de perfil', !!(S.fotos || {})[nombre]],
+      ['🎛️', 'Equipado', 'Rellenar tu equipo', !!(S.equipo || {})[nombre] && Object.keys((S.equipo || {})[nombre]).length > 1]
+    ];
+    return L.map(([i, t, d, ok]) => ({ i, t, d, ok: !!ok }));
+  }
+  function seccionLogros() {
+    const ms = CFG.miembros || [];
+    const yo = S.perfil.nombre;
+    const mios = yo ? logrosDe(yo) : [];
+    return `<h1 class="h-title" style="margin:6px 0 4px">Logros</h1>
+      ${yo ? `<div class="section-label"><span>Los tuyos</span><small>${mios.filter(l => l.ok).length}/${mios.length}</small></div>
+        <div class="logros">${mios.map(l => `<div class="logro ${l.ok ? 'ok' : ''}"><span>${l.i}</span><b>${esc(l.t)}</b><small>${esc(l.d)}</small></div>`).join('')}</div>` : ''}
+      <div class="section-label"><span>Ranking de la banda</span></div>
+      <div class="att-list">${ms.map(m => ({ m, l: logrosDe(m.nombre) })).sort((a, b) => b.l.filter(x => x.ok).length - a.l.filter(x => x.ok).length)
+        .map(({ m, l }) => `<div class="att"><span class="att-p">${avatar(m.nombre)}<span><b>${esc(m.apodo || m.nombre)}</b><small>${l.filter(x => x.ok).map(x => x.i).join(' ') || 'Ninguno aún'}</small></span></span><b>${l.filter(x => x.ok).length}</b></div>`).join('')}</div>`;
+  }
+  function comprobarLogrosNuevos() {
+    if (!S.perfil.nombre) return;
+    const ahora = logrosDe(S.perfil.nombre).filter(l => l.ok).map(l => l.t);
+    const antes = store.get('logros', null);
+    store.set('logros', ahora);
+    if (!antes) return;
+    const nuevos = ahora.filter(t => !antes.includes(t));
+    if (nuevos.length) setTimeout(() => toast('🏅 ¡Logro conseguido: ' + nuevos[0] + '!'), 800);
   }
 
   /* ---------------- Edición del calendario ---------------- */
@@ -1799,7 +2175,7 @@
     const grupo = (tipo, lista, fallback) => {
       if (!lista.length && !fallback) return '';
       return `<div class="res-group"><h3>${esc(TIPOS[tipo].label)}</h3>
-        ${lista.map(r => linkBtn(r.url, r.titulo || TIPOS[tipo].label.split(' (')[0], dominio(r.url), TIPOS[tipo].icon)).join('')}
+        ${lista.map(r => linkBtn(r.url, r.titulo || TIPOS[tipo].label.split(' (')[0], dominio(r.url), TIPOS[tipo].icon) + (idYoutube(r.url) ? `<button class="mini pri prac-btn" data-ytu="${esc(r.url)}" data-ytt="${esc(r.titulo || '')}">▶ Practicar lento / en bucle</button>` : '')).join('')}
         ${!lista.length && fallback ? fallback : ''}</div>`;
     };
     const por = (tipo) => propios.filter(r => r.tipo === tipo);
@@ -1825,6 +2201,7 @@
       <div class="section-label"><span>Cómo la tocamos</span></div>
       <div class="notes ${c.explicacion ? '' : 'empty'}">${c.explicacion ? esc(c.explicacion) : 'Samuel todavía no ha escrito la explicación de esta canción.'}</div>
 
+      ${bloqueMisNotas(c)}
       ${bloqueProgreso(c)}
       ${bloquePractica(c)}
       ${bloqueLetra(c)}
@@ -1873,6 +2250,9 @@
       ${e.notas ? `<div class="section-label"><span>Notas</span></div><div class="notes">${esc(e.notas)}</div>` : ''}
       ${bloqueAsistencia(e)}
       ${gig || e.minutos ? bloqueDuracion(e) : ''}
+      ${bloqueEntradas(e)}
+      ${e.tipo !== 'concierto' ? bloquePlan(e) : ''}
+      ${bloqueActa(e)}
       ${bloqueTareas(e)}
       ${bloqueChecklist(e)}
       <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.setlistApp ? 'ordenado desde la app · ' : ''}${e.cancionesTexto.length || ''}</small></div>
@@ -1952,6 +2332,7 @@
   });
 
   document.addEventListener('input', (e) => {
+    if (e.target.dataset && e.target.dataset.minota) { store.set('nota:' + e.target.dataset.minota, e.target.value); return; }
     if (e.target.dataset.act !== 'velo-range') return;
     S.velo = Math.round((1.27 - parseFloat(e.target.value)) * 100) / 100;
     store.set('velo', S.velo);
@@ -1979,6 +2360,19 @@
     let html = '';
     if (det && det.tipo === 'cancion') { const c = cancion(det.id); if (c) html = detalleCancion(c); }
     if (det && det.tipo === 'evento') { const e = evento(det.id); if (e) html = detalleEvento(e); }
+    if (det && det.tipo === 'ytprac') {
+      if (p.classList.contains('open') && p.dataset.key === 'ytprac') return;
+      p.innerHTML = practicaHTML(S.practicaRec); p.dataset.key = 'ytprac'; p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = 0; return;
+    }
+    if (det && det.tipo === 'planrun') {
+      if (p.classList.contains('open') && p.dataset.key === 'planrun') return;
+      p.dataset.key = 'planrun'; p.classList.add('open', 'negro'); p.setAttribute('aria-hidden', 'false'); pintarPlan(); return;
+    }
+    if (det && det.tipo === 'plan') { const top = p.dataset.key === 'plan' ? p.scrollTop : 0; p.innerHTML = editorPlanHTML(); p.dataset.key = 'plan'; p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = top; return; }
+    if (det && det.tipo === 'acta') {
+      if (p.classList.contains('open') && p.dataset.key === 'acta') return;
+      p.innerHTML = editorActaHTML(); p.dataset.key = 'acta'; p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = 0; return;
+    }
     if (det && det.tipo === 'escenario') {
       if (p.classList.contains('open') && p.dataset.key === 'escenario') return;
       p.dataset.key = 'escenario'; p.classList.add('open', 'negro'); p.setAttribute('aria-hidden', 'false'); pintarEscenario();
@@ -2055,6 +2449,9 @@
 
   /* ---------------- Eventos de interfaz ---------------- */
   document.addEventListener('click', (ev) => {
+    const ac = ev.target.closest('[data-acorde]');
+    if (ac) { verAcorde(ac.dataset.acorde); return; }
+    if (ev.target.id === 'modal') { ev.target.classList.remove('open'); return; }
     const zona = ev.target.closest('.esc-cancion');
     if (zona && !ev.target.closest('button') && !zona.querySelector('.esc-letra')) { const e = evento(Esc.ev); const n = e ? (e.canciones.length || S.data.canciones.length) : 0; if (Esc.i < n) { Esc.i++; pintarEscenario(); } return; }
     const el = ev.target.closest('button, [data-url]');
@@ -2093,6 +2490,11 @@
       drivePost({ accion: 'borrar', id: d.dborrar }).then(() => { toast('Enviado a la papelera'); driveAbrir(S.drive.actual); }).catch(e => toast('No se pudo borrar: ' + e.message));
       return;
     }
+    if (d.ytu) { const c = S.detalle && cancion(S.detalle.id); abrirPractica({ url: d.ytu, titulo: d.ytt, cancion: c ? c.id : '' }); return; }
+    if (d.yvel) { Prac.vel = +d.yvel; try { Prac.player.setPlaybackRate(Prac.vel); } catch { /* nada */ } document.querySelectorAll('[data-yvel]').forEach(b => b.classList.toggle('on', b === el)); const v = document.getElementById('yt-vel'); if (v) v.textContent = Prac.vel + '×'; return; }
+    if (d.taf) { Tuner.afinacion = d.taf; document.getElementById('panel').dataset.key = ''; renderPanel(); return; }
+    if (d.pquitar) { leerEditorPlan(); S.editPlan.bloques.splice(+d.pquitar, 1); renderPanel(); return; }
+    if (d.entr) { const b = document.getElementById('entr-mias'); if (b) b.textContent = Math.max(0, (parseInt(b.textContent, 10) || 0) + (+d.entr)); return; }
     if (d.qr) { S.qrDestino = +d.qr; renderPanel(); return; }
     if (d.sec) { abrirDetalle('seccion', d.sec); return; }
     if (d.prog) {
@@ -2124,7 +2526,8 @@
     if (d.tmodo) {
       Tuner.modo = d.tmodo; Tuner.modoElegido = true;
       document.querySelectorAll('[data-tmodo]').forEach(b => b.classList.toggle('on', b === el));
-      const c = document.querySelector('.cuerdas'); if (c) c.innerHTML = CUERDAS[Tuner.modo].map(([n]) => `<span data-c="${n}">${n.replace(/\d/, '')}<small>${n.match(/\d/)[0]}</small></span>`).join('');
+      Tuner.afinacion = 'Estándar'; document.getElementById('panel').dataset.key = ''; renderPanel();
+      const c = document.querySelector('.cuerdas'); if (c) c.innerHTML = cuerdasActuales().map(([n]) => `<span data-c="${n}">${n.replace(/\d/, '')}<small>${n.match(/\d/)[0]}</small></span>`).join('');
       return;
     }
     if (d.rsvp) {
@@ -2196,6 +2599,59 @@
           .catch(err => toast(err.name === 'NotAllowedError' ? 'Necesito permiso para usar el micro' : 'No se pudo grabar: ' + err.message));
         break;
       case 'rec-compartir': compartirGrabacion().catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo compartir: ' + (err.message || err)); }); break;
+      case 'yt-a': Prac.a = ytT(); if (Prac.b != null && Prac.b <= Prac.a) Prac.b = null; document.getElementById('yt-ab').textContent = abTexto(); break;
+      case 'yt-b': Prac.b = ytT(); if (Prac.a == null) Prac.a = 0; if (Prac.b > Prac.a) { Prac.loop = true; try { Prac.player.seekTo(Prac.a, true); } catch { /* nada */ } } document.getElementById('yt-ab').textContent = abTexto(); { const lb = document.querySelector('[data-act="yt-loop"]'); if (lb) { lb.textContent = Prac.loop ? '🔁 Activo' : '🔁 Bucle'; lb.classList.toggle('on', Prac.loop); lb.classList.toggle('ok', Prac.loop); } } break;
+      case 'yt-loop': Prac.loop = !Prac.loop; el.textContent = Prac.loop ? '🔁 Activo' : '🔁 Bucle'; el.classList.toggle('on', Prac.loop); el.classList.toggle('ok', Prac.loop); break;
+      case 'yt-borrar': Prac.a = Prac.b = null; Prac.loop = false; document.getElementById('yt-ab').textContent = abTexto(); break;
+      case 'yt-atras': try { Prac.player.seekTo(Math.max(0, ytT() - 5), true); } catch { /* nada */ } break;
+      case 'yt-adelante': try { Prac.player.seekTo(ytT() + 5, true); } catch { /* nada */ } break;
+      case 'yt-ira': try { Prac.player.seekTo(Prac.a || 0, true); Prac.player.playVideo(); } catch { /* nada */ } break;
+      case 'yt-play': try { Prac.player.getPlayerState() === 1 ? Prac.player.pauseVideo() : Prac.player.playVideo(); } catch { /* nada */ } break;
+      case 'cerrar-modal': document.getElementById('modal').classList.remove('open'); break;
+      case 'plan-editar': { const e = S.detalle && evento(S.detalle.id); if (!e) break; S.editPlan = { ev: e.id, bloques: (planDe(e) || planPropuesto(e)).map(b => ({ ...b })) }; abrirDetalle('plan', e.id); break; }
+      case 'plan-mas': leerEditorPlan(); S.editPlan.bloques.push({ t: '', m: 10 }); renderPanel(); break;
+      case 'plan-propuesta': { const e = evento(S.editPlan.ev); if (e) { S.editPlan.bloques = planPropuesto(e); renderPanel(); } break; }
+      case 'plan-guardar': {
+        if (S.guardando) break; leerEditorPlan();
+        const e = evento(S.editPlan.ev); const bl = S.editPlan.bloques.filter(b => b.t.trim()).map(b => ({ t: b.t.trim(), m: +b.m || 10 }));
+        if (!e || !bl.length) { toast('Añade al menos un paso'); break; }
+        S.guardando = true; renderPanel();
+        enviarRespuesta({ tipo: 'plan', ensayo: claveEv(e), detalle: JSON.stringify(bl) })
+          .then(() => { toast('Plan guardado'); cerrarDetalle(); }).catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
+        break;
+      }
+      case 'plan-empezar': {
+        const e = S.detalle && evento(S.detalle.id); if (!e) break;
+        Plan.ev = e.id; clearInterval(Plan.timer); Plan.timer = setInterval(planTick, 500);
+        try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { Plan.lock = l; }).catch(() => {}); } catch { /* nada */ }
+        abrirDetalle('planrun', e.id); planIr(0); break;
+      }
+      case 'plan-pausa': if (Plan.pausa) { Plan.fin = Date.now() + Plan.pausa; Plan.pausa = 0; } else { Plan.pausa = Math.max(0, Plan.fin - Date.now()); } pintarPlan(); break;
+      case 'plan-sig': planIr(Plan.i + 1); break;
+      case 'plan-ant': planIr(Plan.i - 1); break;
+      case 'acta-editar': { const e = S.detalle && evento(S.detalle.id); if (e) { S.editActa = e.id; abrirDetalle('acta', e.id); } break; }
+      case 'acta-guardar': {
+        if (S.guardando) break;
+        const e = evento(S.editActa); if (!e) break;
+        const v = (id) => (document.getElementById(id)?.value || '').trim();
+        const acta = { bien: v('acta-bien'), repasar: v('acta-repasar'), deberes: v('acta-deberes'), canciones: [...document.querySelectorAll('#acta-canc input:checked')].map(i => i.value) };
+        S.guardando = true; el.textContent = 'Guardando…';
+        enviarRespuesta({ tipo: 'acta', ensayo: claveEv(e), detalle: JSON.stringify(acta) })
+          .then(() => { toast('Acta guardada'); cerrarDetalle(); }).catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
+        break;
+      }
+      case 'entr-guardar': {
+        const e = S.detalle && evento(S.detalle.id); if (!e) break;
+        const n = parseInt(document.getElementById('entr-mias')?.textContent, 10) || 0;
+        enviarRespuesta({ tipo: 'entradas', ensayo: claveEv(e), respuesta: String(n) }).then(() => { toast(`Apuntadas ${n} entradas 🎟️`); renderPanel(); }).catch(err => toast('No se pudo guardar: ' + err.message));
+        break;
+      }
+      case 'obj-guardar': {
+        const e = S.detalle && evento(S.detalle.id); if (!e) break;
+        const n = parseInt(document.getElementById('entr-obj')?.value, 10) || 0;
+        enviarRespuesta({ tipo: 'objetivo', ensayo: claveEv(e), respuesta: String(n) }).then(() => { toast('Objetivo fijado'); renderPanel(); }).catch(err => toast('No se pudo guardar: ' + err.message));
+        break;
+      }
       case 'escenario': { const e = S.detalle && evento(S.detalle.id); if (e) abrirEscenario(e); break; }
       case 'esc-sig': { const e = evento(Esc.ev); const n = e ? (e.canciones.length || S.data.canciones.length) : 0; if (Esc.i < n) { Esc.i++; pintarEscenario(); } break; }
       case 'esc-ant': if (Esc.i > 0) { Esc.i--; pintarEscenario(); } break;

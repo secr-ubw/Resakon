@@ -499,3 +499,40 @@ button.aviso { display: block; width: 100%; text-align: left; font: inherit; }
 .mgrid button { aspect-ratio: 1; position: relative; overflow: hidden; border-radius: 8px; background: var(--bg-3); }
 .mgrid img { width: 100%; height: 100%; object-fit: cover; }
 .mgrid i { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-style: normal; font-size: 22px; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+
+/* ---------- Práctica con YouTube ---------- */
+.yt-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; }
+.yt-wrap iframe, .yt-wrap #yt-player { position: absolute; inset: 0; width: 100%; height: 100%; }
+.prac-btn { display: block; margin: -2px 0 10px auto; }
+
+/* ---------- Acordes ---------- */
+.acb { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.modal { position: fixed; inset: 0; background: rgba(5, 8, 20, .55); z-index: 40; display: none; align-items: flex-end; justify-content: center; }
+.modal.open { display: flex; }
+.modal-in { background: var(--bg); color: var(--text); width: 100%; max-width: 560px; border-radius: 20px 20px 0 0; padding: 18px 16px calc(var(--safe-bottom) + 20px); max-height: 85vh; overflow-y: auto; }
+.diags { display: grid; gap: 14px; }
+.diags > div { display: grid; gap: 4px; justify-items: center; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+.diags small { color: var(--muted); font-size: 12px; }
+.diags.bajo-primero .dg-b, .diags.piano-primero .dg-p { order: -1; }
+.diag { width: 150px; color: var(--text); } .diag.piano { width: 100%; max-width: 330px; } .diag.bajo { width: 100%; max-width: 360px; }
+
+/* ---------- Plan y acta ---------- */
+.plan-ed { display: grid; gap: 8px; }
+.plan-row { display: grid; grid-template-columns: 1fr 70px auto auto; gap: 6px; align-items: center; }
+.plan-row span { color: var(--muted); font-size: 13px; }
+.plan-cuenta { font-family: var(--display); font-weight: 800; font-size: 96px; line-height: 1; color: #fff; margin-top: 10px; }
+.plan-cuenta.casi { color: #ff7a70; }
+.acta { display: grid; gap: 10px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.acta p { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.45; }
+.esc-notas.mia { color: #9be7b4; }
+
+/* ---------- Entradas ---------- */
+.entr { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.entr span { color: var(--muted); font-size: 13px; min-width: 70px; }
+.entr b { font-size: 20px; min-width: 30px; text-align: center; }
+
+/* ---------- Logros ---------- */
+.logros { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.logro { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: grid; gap: 2px; opacity: .45; filter: grayscale(1); }
+.logro.ok { opacity: 1; filter: none; border-color: var(--accent); }
+.logro span { font-size: 26px; } .logro b { font-size: 14px; } .logro small { color: var(--muted); font-size: 11px; }
