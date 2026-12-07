@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -28,21 +31,30 @@ jobs:
 
       - name: Comprobar SDK de Android
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
           echo "sdk.dir=$ANDROID_HOME" > /tmp/local.properties
-          ls "$ANDROID_HOME/platforms" || true
+          ls "$ANDROID_HOME/build-tools" || true
 
       - name: Instalar dependencias
         run: cd "$APP_DIR" && npm install
 
+      - name: Número de versión dentro de la app
+        run: |
+          echo "{\"build\": ${{ github.run_number }}}" > "$APP_DIR/www/version.json"
+          cat "$APP_DIR/www/version.json"
+
       - name: Crear proyecto Android
         run: cd "$APP_DIR" && ( [ -d android ] || npx cap add android )
 
-      - name: Permiso de micrófono (afinador)
+      - name: Permiso de micrófono (afinador y grabadora)
         run: |
           M="$APP_DIR/android/app/src/main/AndroidManifest.xml"
           grep -q RECORD_AUDIO "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>#' "$M"
-          grep -n "uses-permission" "$M"
+
+      - name: Versión de la APK
+        run: |
+          G="$APP_DIR/android/app/build.gradle"
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"1.${{ github.run_number }}\"/" "$G"
+          grep -n "version" "$G"
 
       - name: Iconos y pantalla de carga
         run: |
@@ -52,14 +64,38 @@ jobs:
       - name: Sincronizar la web con Android
         run: cd "$APP_DIR" && npx cap sync android
 
-      - name: Compilar APK
-        run: cp /tmp/local.properties "$APP_DIR/android/local.properties" && cd "$APP_DIR/android" && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
-
-      - name: Renombrar
-        run: cp "$APP_DIR/android/app/build/outputs/apk/debug/app-debug.apk" Resakon.apk
+      - name: Compilar y firmar
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          cp /tmp/local.properties "$APP_DIR/android/local.properties"
+          cd "$APP_DIR/android" && chmod +x gradlew
+          if [ -n "$KS_B64" ]; then
+            ./gradlew assembleRelease --no-daemon
+            BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+            echo "$KS_B64" | base64 -d > /tmp/resakon.p12
+            "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk /tmp/alineada.apk
+            "$BT/apksigner" sign --ks /tmp/resakon.p12 --ks-type PKCS12 --ks-key-alias resakon --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$GITHUB_WORKSPACE/Resakon.apk" /tmp/alineada.apk
+            "$BT/apksigner" verify "$GITHUB_WORKSPACE/Resakon.apk" && echo "APK firmada con la clave de la banda"
+            rm -f /tmp/resakon.p12
+          else
+            echo "AVISO - faltan los Secrets de la firma: se compila la versión de pruebas"
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Resakon.apk"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: Resakon-APK
           path: Resakon.apk
           retention-days: 30
+
+      - name: Publicar versión (enlace fijo de descarga)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Resakon 1.${{ github.run_number }}
+          body: "Versión 1.${{ github.run_number }} de la app de Resakon. Descarga Resakon.apk."
+          files: Resakon.apk
+          make_latest: true
