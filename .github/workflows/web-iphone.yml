@@ -11,23 +11,31 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  web:
+  preparar:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Localizar www
         run: |
-          if [ -d www ]; then echo "WWW=www" >> "$GITHUB_ENV"; else echo "WWW=resakon-app/www" >> "$GITHUB_ENV"; fi
+          if [ -f www/index.html ]; then
+            echo "WWW=www" >> "$GITHUB_ENV"
+          elif [ -f resakon-app/www/index.html ]; then
+            echo "WWW=resakon-app/www" >> "$GITHUB_ENV"
+          else
+            echo "No encuentro www/index.html ni resakon-app/www/index.html"
+            exit 1
+          fi
+
+      - name: Comprobar archivos
+        run: ls -la "$WWW"
 
       - uses: actions/configure-pages@v5
 
@@ -35,6 +43,13 @@ jobs:
         with:
           path: ${{ env.WWW }}
 
+  publicar:
+    needs: preparar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - name: Publicar
         id: deploy
         uses: actions/deploy-pages@v4
