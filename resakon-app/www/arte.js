@@ -21,6 +21,8 @@
     avisos: '<path d="M3 10v4h3l7 4V6l-7 4z"/><path d="M16 9a3.5 3.5 0 0 1 0 6M18.5 6.5a7 7 0 0 1 0 11"/>',
     afinador: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.4"/><path d="M12 8.5V10M6 11l1 1M18 11l-1 1"/>',
     grabadora: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+    historial: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/>',
+    maestro: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     metronomo: '<path d="M9 3h6l4 18H5z"/><path d="M12 16l4.5-9M6 17h12"/>',
     // glifos de medallas
     pua: '<path d="M12 20.5c-2.5-2-7-7.3-7-11.5 0-3 3-5 7-5s7 2 7 5c0 4.2-4.5 9.5-7 11.5z"/>',
@@ -200,6 +202,22 @@
       ${NOTA(76, 74, 'd')}
       ${BRILLO(140, 92, .8)}${PUNTO(22, 30, 3)}`,
 
+    historial: `${BLOB}
+      <circle class="c st" cx="78" cy="62" r="40"/>
+      <path class="la" d="M78 34v28l18 12"/>
+      <circle class="a" cx="78" cy="62" r="5"/>
+      <path class="arco4" d="M30 50a50 50 0 0 1 22-30"/><path class="a" d="M44 12l14 6-12 10z"/>
+      ${[0, 1, 2, 3].map(i => `<rect class="${i === 1 ? 's' : 'b2'}" x="${126}" y="${30 + i * 16}" width="24" height="8" rx="4"/>`).join('')}
+      ${BRILLO(22, 96)}`,
+
+    maestro: `${BLOB}
+      <path class="a" d="M80 14l36 14v26c0 24-16 42-36 52-20-10-36-28-36-52V28z"/>
+      <path class="c op2" d="M80 26l26 10v18c0 18-11 31-26 39z"/>
+      <rect class="d" x="66" y="56" width="28" height="24" rx="5"/>
+      <path class="arco2" d="M71 56v-6a9 9 0 0 1 18 0v6"/>
+      <circle class="c" cx="80" cy="66" r="3.5"/><path class="lc" d="M80 68v5"/>
+      ${BRILLO(130, 22)}${PUNTO(26, 92, 3)}${PUNTO(138, 96, 2.5, 'a')}`,
+
     ficha: `${BLOB}
       <rect class="c st" x="26" y="30" width="108" height="70" rx="12"/>
       <path class="a" d="M26 42a12 12 0 0 1 12-12h84a12 12 0 0 1 12 12v4H26z"/>
@@ -282,7 +300,8 @@
     ensayadas: ['ensayadas', 'Qué se toca y qué se olvida'], logros: ['logros', 'Medallas por currar'],
     fechas: ['calendario', 'Elegid el mejor día'], salas: ['salas', 'Sitios donde tocar'],
     practica: ['practica', 'Lo que practica cada uno'], estadisticas: ['estadisticas', 'Quién viene a los ensayos'],
-    grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'], metronomo: ['practica', 'Marca el ritmo']
+    grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'],
+    historial: ['historial', 'Quién ha cambiado qué y cuándo'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
   };
   const VISTA = { calendario: ['calendario', 'Ensayos y conciertos'], banda: ['banda', 'Todo lo de Resakon'], perfil: ['perfil', 'Tu instrumento, tu foto y tus ajustes'] };
 

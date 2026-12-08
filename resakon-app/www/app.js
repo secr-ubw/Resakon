@@ -324,9 +324,17 @@
       nombre: String(r.nombre || '').trim(), tipo: norm(r.tipo), ensayo: String(r.ensayo || '').trim(),
       respuesta: norm(r.respuesta), detalle: String(r.detalle || '')
     }));
-    const locales = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
+    const locales0 = store.get('misRespuestas', []).map(r => ({ ...r, tipo: norm(r.tipo), respuesta: norm(r.respuesta) }));
+    // Contraseñas y anulaciones del control maestro (se procesan antes que lo demás)
+    const firmasHoja = new Set(filas.map(firmaResp));
+    const seg = procesarSeguridad([...filas, ...locales0.filter(l => !firmasHoja.has(firmaResp(l)))].sort((a, b) => a.t - b.t));
+    S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor;
+    const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
+    S.filasHist = filas; S.localesHist = locales0;
+    const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
+    const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
     const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, planes = {}, actas = {}, entradas = {}, objetivos = {};
-    for (const r of [...filas, ...locales].sort((a, b) => a.t - b.t)) {
+    for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'progreso' && r.ensayo) (progreso[r.ensayo] = progreso[r.ensayo] || {})[r.nombre] = r;
@@ -345,7 +353,7 @@
     }
     S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
-    const pracHoja = filas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
+    const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
       .filter(l => !pracHoja.some(h => h.nombre === l.nombre && h.cancion === l.cancion && h.min === l.min && Math.abs(h.t - l.t) < 10 * 60000));
     S.practica = [...pracHoja, ...pracLocal].filter(p => p.nombre && p.min > 0);
@@ -358,8 +366,8 @@
   async function enviarRespuesta(datos) {
     const f = formCfg();
     if (!f) throw new Error('Falta configurar el formulario');
-    if (!S.perfil.nombre) throw new Error('Elige quién eres en la pestaña Yo');
     const todo = { nombre: S.perfil.nombre, ensayo: '', respuesta: '', detalle: '', ...datos };
+    if (!todo.nombre) throw new Error('Elige quién eres en la pestaña Yo');
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(todo)) if (f.campos[k]) body.append(f.campos[k], v);
     await postFormulario(f, body);
@@ -407,6 +415,321 @@
     store.set('misRespuestas', loc); reenviando = false;
     if (manual) toast(fallo ? 'No se pudo reenviar: ' + fallo : `Reenviado${ok > 1 ? 's' : ''} ${ok}. Tardará unos minutos en verse.`);
     return ok;
+  }
+
+
+  /* ---------- Contraseñas, control maestro e historial ----------
+     Cada miembro guarda en la hoja un "verificador" de su contraseña, nunca la contraseña.
+     Para cambiarla hay que demostrar la anterior: se publica una prueba de un solo uso
+     (prueba_n), cuyo resumen es el verificador actual (v_n = sha256(prueba_n)).
+     Samuel (admin) usa la suya como contraseña maestra para quitar contraseñas y anular cambios. */
+  const sha256 = (() => {
+    const K = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+    return (str) => {
+      const m = new TextEncoder().encode(String(str));
+      const l = m.length, nb = ((l + 9 + 63) >> 6) << 6, b = new Uint8Array(nb);
+      b.set(m); b[l] = 0x80; const dv = new DataView(b.buffer);
+      dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+      const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+      const W = new Uint32Array(64);
+      for (let o = 0; o < nb; o += 64) {
+        for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4);
+        for (let i = 16; i < 64; i++) {
+          const a = W[i - 15], c = W[i - 2];
+          const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+          const s1 = ((c >>> 17) | (c << 15)) ^ ((c >>> 19) | (c << 13)) ^ (c >>> 10);
+          W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+        }
+        let [A, B, C, D, E, F, G, Hh] = H;
+        for (let i = 0; i < 64; i++) {
+          const S1 = ((E >>> 6) | (E << 26)) ^ ((E >>> 11) | (E << 21)) ^ ((E >>> 25) | (E << 7));
+          const t1 = (Hh + S1 + ((E & F) ^ (~E & G)) + K[i] + W[i]) | 0;
+          const S0 = ((A >>> 2) | (A << 30)) ^ ((A >>> 13) | (A << 19)) ^ ((A >>> 22) | (A << 10));
+          const t2 = (S0 + ((A & B) ^ (A & C) ^ (B & C))) | 0;
+          Hh = G; G = F; F = E; E = (D + t1) | 0; D = C; C = B; B = A; A = (t1 + t2) | 0;
+        }
+        H[0] += A; H[1] += B; H[2] += C; H[3] += D; H[4] += E; H[5] += F; H[6] += G; H[7] += Hh;
+      }
+      return [...H].map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+    };
+  })();
+  async function pruebaClave(pw, nombre, n) {
+    const enc = new TextEncoder();
+    const salt = 'resakon|' + nombre + '|' + n;
+    if (window.crypto && crypto.subtle) {
+      const k = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 60000 }, k, 256);
+      return [...new Uint8Array(bits)].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+    let h = pw + '|' + salt; for (let i = 0; i < 3000; i++) h = sha256(h + salt);   // por si el navegador es muy viejo
+    return h;
+  }
+  const ADMIN = () => CFG.admin || 'Samuel';
+  const claveFila = (r) => `${r.t}|${r.nombre}|${r.tipo}`;
+  const leerJSON = (s) => { try { return JSON.parse(s); } catch { return null; } };
+
+  function procesarSeguridad(todas) {
+    const claves = {}, anulados = new Set(), anuladoPor = {};
+    const admin = ADMIN();
+    const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
+      const adm = claves[admin];
+      if (!d || !adm || !adm.v || !d.a || !d.av || sha256(d.a) !== adm.v) return false;
+      claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
+    };
+    for (const r of todas) {
+      if (!r.nombre) continue;
+      if (r.tipo === 'clave') {
+        const d = leerJSON(r.detalle); if (!d) continue;
+        const obj = r.ensayo || r.nombre, cur = claves[obj];
+        if (obj === r.nombre) {
+          if (!cur || !cur.v) { if (d.v && Number.isInteger(d.n) && (!cur || d.n === cur.n + 1)) claves[obj] = { n: d.n, v: d.v, t: r.t }; }
+          else if (d.p && sha256(d.p) === cur.v && d.v && d.n === cur.n + 1) claves[obj] = { n: d.n, v: d.v, t: r.t };
+        } else if (r.nombre === admin && firmaAdmin(d)) {
+          claves[obj] = { n: (cur ? cur.n : -1) + 1, v: '', t: r.t };      // contraseña quitada
+        }
+      } else if (r.tipo === 'anular' && r.nombre === admin) {
+        const d = leerJSON(r.detalle);
+        if (r.ensayo && firmaAdmin(d)) {
+          if (r.respuesta === 'restaurar') { anulados.delete(r.ensayo); delete anuladoPor[r.ensayo]; }
+          else { anulados.add(r.ensayo); anuladoPor[r.ensayo] = r.t; }
+        }
+      }
+    }
+    return { claves, anulados, anuladoPor };
+  }
+
+  const sesion = () => store.get('sesion', {});
+  function quienBloqueado() {   // devuelve el nombre si hay que pedir contraseña
+    if (S.candado) return S.candado;
+    const n = S.perfil.nombre;
+    if (!n || S.origen === 'ejemplo' || !S.claves || !respuestasOK()) return null;
+    const c = S.claves[n];
+    if (!c || !c.v) return S.origen === 'sheets' ? n : null;          // aún no tiene contraseña: la crea
+    const ss = sesion();
+    return ss.nombre === n && ss.v === c.v ? null : n;
+  }
+
+  function vistaCandado(nombre) {
+    const mb = (CFG.miembros || []).find(x => x.nombre === nombre) || { nombre };
+    const c = (S.claves || {})[nombre];
+    const crear = !c || !c.v;
+    const puedeVolver = S.candado && S.candado !== S.perfil.nombre && S.perfil.nombre;
+    return `<div class="welcome candado">
+      <div style="display:flex;justify-content:center;margin-bottom:10px">${avatar(nombre, 76)}</div>
+      <h1 class="h-title" style="text-align:center">${esc(mb.apodo || mb.nombre)}</h1>
+      <p>${crear ? 'Crea tu contraseña. Te la pediremos al entrar en tu perfil desde otro móvil, y así nadie más puede tocar tus cosas.' : 'Escribe tu contraseña para entrar.'}</p>
+      <form class="cand-form" data-cand="${esc(nombre)}" data-modo="${crear ? 'crear' : 'entrar'}" autocomplete="off">
+        <input id="cand-pw" class="inp" type="password" placeholder="${crear ? 'Contraseña nueva (mínimo 4)' : 'Contraseña'}" autocomplete="${crear ? 'new-password' : 'current-password'}">
+        ${crear ? '<input id="cand-pw2" class="inp" type="password" placeholder="Repítela" autocomplete="new-password">' : ''}
+        <button class="btn" type="submit">${S.guardando ? 'Comprobando…' : crear ? 'Crear contraseña y entrar' : 'Entrar'}</button>
+      </form>
+      ${crear ? '' : `<p class="hint">¿No te acuerdas? Pídele a ${esc(ADMIN())} que te la quite desde el control maestro y crearás una nueva.</p>`}
+      <button class="btn sec" data-act="${puedeVolver ? 'cand-volver' : 'cand-otro'}" style="margin-top:8px">${puedeVolver ? 'Volver' : 'No soy yo, elegir otra persona'}</button>
+    </div>`;
+  }
+
+  async function enviarCandado(form) {
+    const nombre = form.dataset.cand, crear = form.dataset.modo === 'crear';
+    const pw = form.querySelector('#cand-pw').value;
+    if (crear) {
+      const pw2 = form.querySelector('#cand-pw2').value;
+      if (pw.length < 4) return toast('Mínimo 4 caracteres');
+      if (pw !== pw2) return toast('Las dos contraseñas no coinciden');
+    } else if (!pw) return toast('Escribe tu contraseña');
+    S.guardando = true; render();
+    try {
+      const c = (S.claves || {})[nombre];
+      let v;
+      if (crear) {
+        const n = c ? c.n + 1 : 0;
+        v = sha256(await pruebaClave(pw, nombre, n));
+        await enviarRespuesta({ nombre, tipo: 'clave', ensayo: nombre, detalle: JSON.stringify({ n, v }) });
+        toast('Contraseña creada 🔒');
+      } else {
+        v = sha256(await pruebaClave(pw, nombre, c.n));
+        if (v !== c.v) { toast('Contraseña incorrecta'); return; }
+      }
+      const mb = (CFG.miembros || []).find(x => x.nombre === nombre);
+      if (S.perfil.nombre !== nombre) { S.perfil.nombre = nombre; if (mb) S.perfil.inst = mb.inst; guardarPerfil(); }
+      store.set('sesion', { nombre, v });
+      if (nombre === ADMIN()) S.adminPw = pw;            // solo en memoria, hasta cerrar la app
+      const primera = S.candado && !S.yaEntro; S.candado = null; S.yaEntro = true;
+      if (primera) programarAvisos(true);
+      toast(`Hola, ${mb ? (mb.apodo || mb.nombre) : nombre}`);
+    } catch (e) { toast('No se pudo: ' + e.message); }
+    finally { S.guardando = false; render(); }
+  }
+
+  /* Pide (una vez por sesión) la contraseña maestra y prepara la firma de una acción */
+  function pedirMaestra() {
+    return new Promise((res, rej) => {
+      if (S.adminPw) return res(S.adminPw);
+      const m = document.getElementById('modal');
+      m.innerHTML = `<div class="modal-in">
+        <div class="eq-head"><b style="text-transform:none;font-size:22px">Contraseña maestra</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+        <p class="hint" style="margin:0 0 10px">Es la contraseña de ${esc(ADMIN())}. Solo se pide una vez mientras la app esté abierta.</p>
+        <form id="maestra-form"><input id="maestra-pw" class="inp" type="password" autocomplete="current-password" placeholder="Contraseña">
+        <button class="btn" type="submit" style="margin-top:10px">Confirmar</button></form></div>`;
+      m.classList.add('open');
+      const f = m.querySelector('#maestra-form'), inp = m.querySelector('#maestra-pw');
+      setTimeout(() => inp.focus(), 50);
+      const cerrar = () => { m.classList.remove('open'); obs.disconnect(); };
+      const obs = new MutationObserver(() => { if (!m.classList.contains('open')) { obs.disconnect(); rej(new Error('cancelado')); } });
+      obs.observe(m, { attributes: true, attributeFilter: ['class'] });
+      f.addEventListener('submit', (e) => { e.preventDefault(); obs.disconnect(); cerrar(); res(inp.value); });
+    });
+  }
+  async function firmaMaestra() {
+    const admin = ADMIN(), adm = (S.claves || {})[admin];
+    if (!adm || !adm.v) throw new Error(`${admin} todavía no ha creado su contraseña`);
+    const pw = await pedirMaestra();
+    const a = await pruebaClave(pw, admin, adm.n);
+    if (sha256(a) !== adm.v) { S.adminPw = null; throw new Error('Contraseña maestra incorrecta'); }
+    S.adminPw = pw;
+    return { a, av: sha256(await pruebaClave(pw, admin, adm.n + 1)) };
+  }
+  async function quitarClave(nombre) {
+    if (!confirm(`¿Quitar la contraseña de ${nombre}? La próxima vez que abra la app tendrá que crear una nueva.`)) return;
+    try {
+      const f = await firmaMaestra();
+      store.set('sesion', { nombre: ADMIN(), v: f.av });
+      await enviarRespuesta({ tipo: 'clave', ensayo: nombre, detalle: JSON.stringify(f) });
+      toast(`Contraseña de ${nombre} quitada`);
+    } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
+    renderPanel(); render();
+  }
+  async function anularFila(clave, restaurar) {
+    try {
+      const f = await firmaMaestra();
+      store.set('sesion', { nombre: ADMIN(), v: f.av });
+      await enviarRespuesta({ tipo: 'anular', ensayo: clave, respuesta: restaurar ? 'restaurar' : 'anular', detalle: JSON.stringify(f) });
+      toast(restaurar ? 'Cambio restaurado' : 'Cambio anulado');
+    } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
+    renderPanel(); render();
+  }
+  async function cambiarMiClave() {
+    const yo = S.perfil.nombre, c = (S.claves || {})[yo];
+    if (!c || !c.v) return;
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="modal-in">
+      <div class="eq-head"><b style="text-transform:none;font-size:22px">Cambiar contraseña</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      <form id="cambio-form" style="display:grid;gap:8px">
+        <input id="cc-old" class="inp" type="password" autocomplete="current-password" placeholder="Contraseña actual">
+        <input id="cc-new" class="inp" type="password" autocomplete="new-password" placeholder="Nueva (mínimo 4)">
+        <input id="cc-new2" class="inp" type="password" autocomplete="new-password" placeholder="Repite la nueva">
+        <button class="btn" type="submit">Guardar</button></form></div>`;
+    m.classList.add('open');
+    m.querySelector('#cambio-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const o = m.querySelector('#cc-old').value, n1 = m.querySelector('#cc-new').value, n2 = m.querySelector('#cc-new2').value;
+      if (n1.length < 4) return toast('Mínimo 4 caracteres');
+      if (n1 !== n2) return toast('Las dos nuevas no coinciden');
+      try {
+        const p = await pruebaClave(o, yo, c.n);
+        if (sha256(p) !== c.v) return toast('La contraseña actual no es correcta');
+        const v = sha256(await pruebaClave(n1, yo, c.n + 1));
+        await enviarRespuesta({ tipo: 'clave', ensayo: yo, detalle: JSON.stringify({ n: c.n + 1, v, p }) });
+        store.set('sesion', { nombre: yo, v });
+        if (yo === ADMIN()) S.adminPw = n1;
+        m.classList.remove('open'); toast('Contraseña cambiada 🔒'); render();
+      } catch (err) { toast('No se pudo: ' + err.message); }
+    });
+  }
+
+  /* Historial legible */
+  function nombreEvento(k) {
+    const m = String(k || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return k;
+    const e = (S.data.eventos || []).find(x => claveEv(x) === k);
+    const d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return `${e && e.tipo === 'concierto' ? 'el concierto' : 'el ensayo'} del ${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`;
+  }
+  const tituloCancion = (id) => ((S.data.canciones || []).find(c => c.id === id) || {}).titulo || id;
+  const CAMPOS_EQ = { instrumento: 'instrumento', ampli: 'ampli', efectos: 'efectos', otros: 'otros', falta: 'le falta' };
+  function describir(r, previo) {
+    const t = r.tipo, R = r.respuesta;
+    switch (t) {
+      case 'asistencia': return `marcó «${(ESTADOS[R] || {}).label || R}» para ${nombreEvento(r.ensayo)}${r.detalle ? ` · «${r.detalle}»` : ''}`;
+      case 'progreso': return `puso «${(PROG[R] || {}).label || R}» en ${tituloCancion(r.ensayo)}`;
+      case 'practica': return `apuntó ${parseInt(R, 10) || 0} min de práctica de ${tituloCancion(r.ensayo)}`;
+      case 'voto': return `votó ${R === 'si' || R === 'up' || R === '1' ? 'a favor' : R === 'no' || R === 'down' ? 'en contra' : '«' + R + '»'} de una propuesta`;
+      case 'foto': return 'cambió su foto de perfil';
+      case 'cumple': return r.detalle ? `puso su cumpleaños (${r.detalle})` : 'quitó su cumpleaños';
+      case 'setlist': return `cambió el setlist de ${nombreEvento(r.ensayo)}`;
+      case 'tarea': return `${r.detalle === 'quitar' ? 'se quitó de' : 'se apuntó a'} «${R}» en ${nombreEvento(r.ensayo)}`;
+      case 'encuesta': { const d = leerJSON(r.detalle) || {}; return d.cerrada ? `cerró la votación «${d.titulo || ''}»` : `abrió la votación de fechas «${d.titulo || ''}»`; }
+      case 'disp': return 'dijo qué días puede';
+      case 'plan': return `preparó el plan de ${nombreEvento(r.ensayo)}`;
+      case 'acta': return `escribió el acta de ${nombreEvento(r.ensayo)}`;
+      case 'entradas': return `apuntó ${R} entradas vendidas para ${nombreEvento(r.ensayo)}`;
+      case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
+      case 'clave': {
+        const d = leerJSON(r.detalle) || {};
+        if (r.ensayo && r.ensayo !== r.nombre) return `quitó la contraseña de ${r.ensayo}`;
+        return d.p ? 'cambió su contraseña' : 'creó su contraseña';
+      }
+      case 'anular': { const [, quien, tipo] = String(r.ensayo).split('|'); return `${R === 'restaurar' ? 'restauró' : 'anuló'} un cambio de ${quien || '?'}${tipo ? ' (' + tipo + ')' : ''}`; }
+      case 'equipo': {
+        const a = leerJSON(r.detalle) || {}, b = previo ? (leerJSON(previo.detalle) || {}) : null;
+        if (!b) return 'puso su equipo';
+        const cambios = Object.keys(CAMPOS_EQ).filter(k => (a[k] || '') !== (b[k] || ''))
+          .map(k => `${CAMPOS_EQ[k]}: ${b[k] ? '«' + b[k] + '»' : 'nada'} → ${a[k] ? '«' + a[k] + '»' : 'nada'}`);
+        return cambios.length ? 'cambió su equipo · ' + cambios.join(' · ') : 'guardó su equipo sin cambios';
+      }
+      default: return `hizo «${t}»`;
+    }
+  }
+  function seccionHistorial() {
+    const filas = (S.filasHist || []).slice().sort((a, b) => a.t - b.t);
+    const enHoja = new Set(filas.map(firmaResp));
+    const locales = (S.localesHist || []).filter(l => !enHoja.has(firmaResp(l))).map(l => ({ ...l, local: true }));
+    const todas = [...filas, ...locales].sort((a, b) => a.t - b.t);
+    const ultimoEq = {};
+    const items = todas.map(r => {
+      let previo = null;
+      if (r.tipo === 'equipo') { previo = ultimoEq[r.nombre] || null; if (!S.anulados.has(claveFila(r))) ultimoEq[r.nombre] = r; }
+      return { r, txt: describir(r, previo) };
+    }).reverse();
+    const filtro = S.histFiltro || '';
+    const vis = items.filter(x => !filtro || x.r.nombre === filtro || (x.r.tipo === 'clave' && x.r.ensayo === filtro)).slice(0, S.histMax || 80);
+    const admin = esAdmin();
+    const fecha = (t) => t ? new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    const nombres = [...new Set((CFG.miembros || []).map(m => m.nombre))];
+    return `<h1 class="h-title" style="margin:6px 0 4px">Historial</h1>
+      <p class="hint" style="margin:0 0 12px">Todo lo que se cambia desde la app, con quién y cuándo. ${admin ? 'Como control maestro puedes anular cualquier cambio: deja de contar para todos.' : `Solo ${esc(ADMIN())} puede anular cambios.`}</p>
+      <div class="chips-f">${['', ...nombres].map(n => `<button class="chip-f ${filtro === n ? 'on' : ''}" data-hfil="${esc(n)}">${n ? esc(n) : 'Todos'}</button>`).join('')}</div>
+      ${vis.length ? `<div class="hist">${vis.map(({ r, txt }) => {
+        const k = claveFila(r), anul = !r.local && S.anulados.has(k);
+        const puede = admin && !r.local && !['clave', 'anular'].includes(r.tipo);
+        return `<div class="hrow ${anul ? 'anul' : ''}">
+          ${avatar(r.nombre, 34)}
+          <div class="ht"><div><b>${esc(r.nombre)}</b> ${esc(txt)}</div>
+            <small>${esc(fecha(r.t))}${r.local ? ' · ⏳ enviando a la hoja' : ''}${anul ? ' · anulado por ' + esc(ADMIN()) : ''}</small></div>
+          ${puede ? `<button class="mini" data-anular="${esc(k)}" data-rest="${anul ? '1' : ''}" title="${anul ? 'Restaurar' : 'Anular'}">${anul ? '↺' : '✕'}</button>` : ''}
+        </div>`; }).join('')}</div>
+        ${items.length > vis.length && !filtro ? `<button class="btn sec" data-act="hist-mas" style="margin-top:10px">Ver más</button>` : ''}`
+      : '<p class="empty-state">Todavía no hay cambios.</p>'}`;
+  }
+  function seccionMaestro() {
+    if (!esAdmin()) return '<p class="empty-state">Solo para ' + esc(ADMIN()) + '.</p>';
+    const ms = CFG.miembros || [];
+    const cl = S.claves || {};
+    const ult = {};
+    (S.filasHist || []).forEach(r => { if (!ult[r.nombre] || r.t > ult[r.nombre]) ult[r.nombre] = r.t; });
+    const anul = (S.anulados || new Set()).size;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Control maestro</h1>
+      <div class="section-label"><span>Contraseñas</span></div>
+      ${ms.map(m => { const c = cl[m.nombre]; const tiene = c && c.v; return `<div class="row">
+        ${avatar(m.nombre, 36)}
+        <div class="rt">${esc(m.apodo || m.nombre)}<small>${tiene ? '🔒 Tiene contraseña' : '⚠️ Aún sin contraseña'}${ult[m.nombre] ? ' · último cambio ' + esc(new Date(ult[m.nombre]).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })) : ''}</small></div>
+        ${tiene && m.nombre !== ADMIN() ? `<button class="btn sec" style="width:auto;padding:8px 12px" data-quitarclave="${esc(m.nombre)}">Quitar</button>` : ''}
+      </div>`; }).join('')}
+      <p class="hint">«Quitar» sirve cuando alguien olvida la suya: al abrir la app tendrá que crear una nueva. Para hacerlo se pide tu contraseña, que es la maestra.</p>
+      <div class="section-label"><span>Historial</span></div>
+      <button class="row" data-sec="historial" style="width:100%;text-align:left"><div class="rt">Ver todo lo que ha hecho cada uno<small>${(S.filasHist || []).length} cambios guardados${anul ? ' · ' + anul + ' anulados' : ''}</small></div><span>›</span></button>
+      <div class="section-label"><span>Tu contraseña</span></div>
+      <button class="btn sec" data-act="cambiar-clave">Cambiar mi contraseña maestra</button>
+      <p class="hint">Todo lo que hace la banda queda en la hoja de Google, así que desde la hoja también puedes revisarlo. No edites a mano la pestaña de respuestas.</p>`;
   }
 
   const ESTADOS = {
@@ -948,6 +1271,8 @@
         ${idDrive() ? tile('drive', 'Drive', 'Carpeta de la banda', '📁') : ''}
         ${tile('ficha', 'Ficha pública', 'Para salas y redes', '🪪')}
         ${tile('avisos', 'Tablón', `${S.avisos.length} avisos`, '📌')}
+        ${tile('historial', 'Historial', 'Quién ha cambiado qué', '🕓')}
+        ${esAdmin() ? tile('maestro', 'Control maestro', 'Contraseñas y anular cambios', '🛡️') : ''}
       </div>
       <div class="section-label"><span>Herramientas</span></div>
       <div class="tiles">
@@ -959,7 +1284,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -2178,6 +2503,8 @@
         ${S.pin ? `<div class="row"><div class="rt">Edición activada<small>Puedes crear, cambiar y borrar ensayos desde el calendario</small></div><button class="btn sec" style="width:auto;padding:10px 14px" data-act="pin-quitar">Desactivar</button></div>`
         : `<div class="row" style="display:block"><div class="rt">Solo para quien organiza<small>Escribe el PIN para poder editar el calendario desde este móvil</small></div>
            <div class="two" style="margin-top:10px"><input id="pin-input" class="inp" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="btn" data-act="pin-activar">Activar</button></div></div>`}` : ''}
+      ${(() => { const c = (S.claves || {})[S.perfil.nombre]; return c && c.v ? `<div class="section-label"><span>Seguridad</span></div>
+      <div class="row"><div class="rt">🔒 Tu perfil tiene contraseña<small>Te la pide al entrar desde otro móvil o si la cambias en otro sitio</small></div><button class="btn sec" style="width:auto;padding:8px 12px" data-act="cambiar-clave">Cambiar</button></div>` : ''; })()}
       <div class="section-label"><span>Datos</span></div>
       ${S.ultimoError ? `<div class="row" style="display:block"><div class="rt">Último problema al actualizar<small style="color:#d93025;word-break:break-word">${esc(S.ultimoError)}</small></div></div>` : ''}
       ${(() => { const n = pendientes().length; return n ? `<div class="row" style="display:block"><div class="rt">⚠️ ${n} cambio${n > 1 ? 's' : ''} tuyo${n > 1 ? 's' : ''} aún no ha${n > 1 ? 'n' : ''} llegado a la hoja<small>El resto de la banda no los ve todavía. La app los reenvía sola, pero puedes hacerlo ya.</small></div><button class="btn" style="margin-top:10px" data-act="reenviar">Reenviar ahora</button></div>` : ''; })()}
@@ -2383,6 +2710,13 @@
   /* ---------------- Render ---------------- */
   function render() {
     const main = $('#main');
+    const bloq = (S.candado || S.perfil.nombre) ? quienBloqueado() : null;
+    if (bloq) {
+      main.innerHTML = vistaCandado(bloq);
+      document.querySelector('.tabs').style.display = 'none';
+      $('#panel').classList.remove('open');
+      return;
+    }
     if (!S.perfil.nombre && !S.perfil.inst) {
       main.innerHTML = vistaBienvenida();
       document.querySelector('.tabs').style.display = 'none';
@@ -2537,6 +2871,9 @@
     if (d.entr) { const b = document.getElementById('entr-mias'); if (b) b.textContent = Math.max(0, (parseInt(b.textContent, 10) || 0) + (+d.entr)); return; }
     if (d.qr) { S.qrDestino = +d.qr; renderPanel(); return; }
     if (d.sec) { abrirDetalle('seccion', d.sec); return; }
+    if (d.hfil !== undefined) { S.histFiltro = d.hfil; S.histMax = 80; renderPanel(true); return; }
+    if (d.anular) { anularFila(d.anular, !!d.rest); return; }
+    if (d.quitarclave) { quitarClave(d.quitarclave); return; }
     if (d.prog) {
       const c = S.detalle && cancion(S.detalle.id);
       if (!c || S.guardando) return;
@@ -2587,6 +2924,12 @@
     if (d.tema) { S.tema = d.tema; store.set('tema', S.tema); aplicarTema(); render(); return; }
     if (d.member) {
       const mb = (CFG.miembros || []).find(x => x.nombre === d.member);
+      if (mb && respuestasOK() && S.origen !== 'ejemplo') {
+        if (mb.nombre === S.perfil.nombre) return;
+        S.candado = mb.nombre; render(); window.scrollTo(0, 0);
+        setTimeout(() => { const i = document.getElementById('cand-pw'); if (i) i.focus(); }, 80);
+        return;
+      }
       const primera = !S.perfil.nombre && !S.perfil.inst;
       S.perfil.nombre = mb.nombre; S.perfil.inst = mb.inst; guardarPerfil();
       const saludo = mb.apodo || mb.nombre;
@@ -2601,6 +2944,10 @@
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
       case 'clear-day': S.diaSel = null; render(); break;
       case 'fondo': document.getElementById('pick-fondo').click(); break;
+      case 'cand-volver': S.candado = null; render(); break;
+      case 'cand-otro': S.candado = null; S.perfil.nombre = ''; S.perfil.inst = ''; guardarPerfil(); store.set('sesion', {}); render(); break;
+      case 'cambiar-clave': cambiarMiClave(); break;
+      case 'hist-mas': S.histMax = (S.histMax || 80) + 100; renderPanel(true); break;
       case 'reenviar': reenviarPendientes(true).finally(() => render()); break;
       case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
       case 'armar-setlist': { const e = S.detalle && evento(S.detalle.id); if (e) abrirEditorSetlist(e); break; }
@@ -2848,6 +3195,12 @@
     // Al volver a la app, refresca los datos
     App.addListener('appStateChange', ({ isActive }) => { if (isActive && urlsOK()) cargar(false); });
   }
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest && e.target.closest('.cand-form');
+    if (!f) return;
+    e.preventDefault();
+    if (!S.guardando) enviarCandado(f);
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.detalle) cerrarDetalle(); });
 
   /* ---------------- Arranque ---------------- */
