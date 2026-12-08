@@ -808,3 +808,74 @@ html, body, .tabs, .next, .event, .row, .tile, .member { transition: background-
 .grupo[data-grupo="tu"] .g-item .ico { background: linear-gradient(140deg, #f2a900, #ffcf40); }
 .grupo[data-grupo="herr"] .g-item .ico { background: linear-gradient(140deg, #0a2fd6, #3d6bff); }
 :root[data-theme="dark"] .rapido .ico, :root[data-theme="dark"] .g-ico .ico { box-shadow: none; }
+
+/* ===== Tanda de diseño ===== */
+/* Pantalla de inicio */
+#splash { position: fixed; inset: 0; z-index: 100; background: radial-gradient(120% 80% at 50% 0%, #142160, #05070f 70%); display: grid; place-items: center; overflow: hidden; transition: opacity .4s ease; }
+#splash img { width: min(62vw, 300px); filter: invert(1) drop-shadow(0 0 18px rgba(80, 140, 255, .55)); opacity: 0; transform: scale(.92); animation: sp-logo .7s cubic-bezier(.2, .9, .3, 1.2) .1s forwards; position: relative; z-index: 2; }
+.sp-foco { position: absolute; top: -20%; left: 50%; width: 140vw; height: 120vh; transform: translateX(-50%) rotate(0deg); background: conic-gradient(from 160deg at 50% 0%, transparent 0deg, rgba(120, 170, 255, .28) 20deg, transparent 40deg); animation: sp-foco 1s ease-out forwards; z-index: 1; }
+.sp-linea { position: absolute; bottom: 30%; left: 50%; width: 0; height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, #3d8bff, transparent); transform: translateX(-50%); animation: sp-linea .8s ease .35s forwards; z-index: 2; }
+#splash.fuera { opacity: 0; pointer-events: none; }
+@keyframes sp-logo { to { opacity: 1; transform: none; } }
+@keyframes sp-foco { from { transform: translateX(-50%) rotate(-25deg); opacity: 0; } 40% { opacity: 1; } to { transform: translateX(-50%) rotate(8deg); opacity: .9; } }
+@keyframes sp-linea { to { width: 60vw; } }
+
+/* Tamaño de letra */
+.main, .panel-inner { zoom: var(--zoom, 1); }
+
+/* Cuenta atrás del concierto */
+.next .cuenta { display: block; font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: .02em; margin: 0 0 6px; text-transform: uppercase; }
+.next.gig .cuenta { color: #fff; }
+.next.hoy { animation: late 1.6s ease-in-out infinite; }
+@keyframes late { 50% { box-shadow: 0 0 0 6px rgba(0, 168, 255, .25), 0 10px 30px rgba(0, 168, 255, .35); } }
+.hoy-tocamos { display: grid; text-align: center; gap: 2px; padding: 14px; margin-bottom: 12px; border-radius: 18px; color: #fff; background: linear-gradient(120deg, #ff3b5c, #ff8a3d, #ffc933); background-size: 200% 100%; animation: brillo 3s linear infinite; }
+.hoy-tocamos b { font-family: var(--display); font-size: 30px; letter-spacing: .04em; }
+@keyframes brillo { to { background-position: -200% 0; } }
+
+/* Portadas y gestos en canciones */
+.song-li { position: relative; list-style: none; }
+.song-li .song { position: relative; z-index: 1; background: var(--bg); touch-action: pan-y; }
+.sw-bg { position: absolute; inset: 0; display: none; justify-content: space-between; align-items: center; padding: 0 18px; font-weight: 800; font-size: 14px; color: #fff; border-radius: 14px; }
+.song-li.sw-der .sw-bg { display: flex; background: #0f9d58; }
+.song-li.sw-izq .sw-bg { display: flex; background: var(--accent); }
+.song-li.sw-der .sw-bg span:last-child, .song-li.sw-izq .sw-bg span:first-child { visibility: hidden; }
+.song-li.sw-listo .sw-bg { filter: brightness(1.12); }
+.portada { position: relative; flex: none; width: 50px; height: 50px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; color: #fff; box-shadow: 0 3px 10px rgba(11, 16, 48, .15); margin-right: 2px; }
+.portada img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.portada i { font-style: normal; font-family: var(--display); font-weight: 800; font-size: 18px; letter-spacing: .04em; }
+.portada em { position: absolute; right: 3px; bottom: 3px; font-style: normal; font-size: 10.5px; font-weight: 800; background: rgba(0, 0, 0, .55); color: #fff; border-radius: 6px; padding: 1px 5px; line-height: 1.3; }
+.solo-mio { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: -2px 0 10px; }
+.solo-mio small { color: var(--muted); font-size: 11.5px; }
+
+/* Esqueletos de carga */
+.skel { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--bg-3), var(--bg-2), var(--bg-3)); background-size: 200% 100%; animation: respira 1.3s ease-in-out infinite; }
+@keyframes respira { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.skel-fila { display: flex; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.skel.sq { width: 50px; height: 50px; border-radius: 12px; flex: none; }
+.skel-t { flex: 1; display: grid; gap: 8px; }
+.skel.l1 { height: 14px; width: 70%; } .skel.l2 { height: 11px; width: 45%; } .skel.l3 { height: 11px; width: 60%; }
+.empty-state.skel-caja { display: grid; gap: 9px; padding: 14px 4px; }
+.skel-caja .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Color de cada miembro */
+.colores-m { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.cm { aspect-ratio: 1; border-radius: 50%; border: 0; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, .15); transition: transform .15s; }
+.cm.on { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--text); transform: scale(1.06); }
+.hrow { border-left: 3px solid var(--mc, transparent); padding-left: 8px; }
+
+/* Temporadas */
+:root[data-evento="navidad"] .top.hero::after, :root[data-evento="navidad"] .next::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(2.5px 2.5px at 20px 30px, #fff, transparent), radial-gradient(2px 2px at 80px 10px, #fff, transparent), radial-gradient(3px 3px at 150px 60px, #fff, transparent), radial-gradient(2px 2px at 220px 20px, #fff, transparent), radial-gradient(2.5px 2.5px at 290px 80px, #fff, transparent), radial-gradient(2px 2px at 340px 40px, #fff, transparent);
+  background-size: 360px 120px; animation: nieve 6s linear infinite; opacity: .9;
+}
+:root[data-evento="navidad"][data-theme="light"] .top.hero::after { filter: drop-shadow(0 0 1px rgba(31, 79, 255, .6)); }
+@keyframes nieve { from { background-position: 0 -120px; } to { background-position: 30px 120px; } }
+:root[data-evento="navidad"] .top.hero .hero-t .h-title::after { content: " 🎄"; font-size: .8em; }
+:root[data-evento="halloween"] .top.hero { background: radial-gradient(120% 140% at 100% 0%, rgba(255, 122, 0, .22), transparent 60%), var(--bg-2); }
+:root[data-evento="halloween"] .top.hero .hero-t .h-title::after { content: " 🎃"; font-size: .8em; }
+:root[data-evento="concierto"] .top.hero { background: radial-gradient(120% 140% at 100% 0%, rgba(255, 59, 92, .22), transparent 60%), var(--bg-2); }
+:root[data-evento="concierto"] .top.hero .hero-t .h-title::after { content: " 🤘"; font-size: .8em; }
+@media (prefers-reduced-motion: reduce) { #splash { display: none; } .next.hoy, .hoy-tocamos, .skel, [data-evento] .top.hero::after { animation: none !important; } }
+.songs .song { grid-template-columns: 52px 1fr auto; }
+body.con-fondo .song-li .song { background: transparent; }

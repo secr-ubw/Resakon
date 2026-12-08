@@ -309,7 +309,33 @@
     const cerrar = () => { ov.classList.remove('on'); setTimeout(() => ov.remove(), 250); };
     ov.addEventListener('click', cerrar);
     setTimeout(() => confeti(160), 120);
+    sonido('acorde');
     if (navigator.vibrate) try { navigator.vibrate([30, 40, 60]); } catch (e) {}
+  }
+
+  /* ---------- Sonidos (cuerda pulsada sintetizada, muy cortos) ---------- */
+  let actx = null;
+  const sonidosOn = () => { try { return JSON.parse(localStorage.getItem('resakon:sonidos') ?? 'true') !== false; } catch { return true; } };
+  function pulsar(ctx, f, t0, dur, vol) {
+    // Karplus-Strong: ruido filtrado en bucle → suena como una cuerda
+    const sr = ctx.sampleRate, n = Math.round(sr * dur), buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+    const p = Math.round(sr / f), lin = new Float32Array(p);
+    for (let i = 0; i < p; i++) lin[i] = Math.random() * 2 - 1;
+    for (let i = 0; i < n; i++) { const j = i % p; const v = lin[j]; lin[j] = 0.996 * 0.5 * (v + lin[(j + 1) % p]); d[i] = v; }
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buf; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(g).connect(ctx.destination); src.start(t0);
+  }
+  function sonido(tipo) {
+    if (!sonidosOn() || sinMov()) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime + 0.02;
+      if (tipo === 'nota') { pulsar(actx, 329.63, t, 0.7, 0.18); return; }
+      // Acorde de Mi mayor rasgueado hacia abajo
+      [82.41, 123.47, 164.81, 207.65, 246.94, 329.63].forEach((f, i) => pulsar(actx, f, t + i * 0.025, 1.4, 0.12));
+    } catch { /* sin audio */ }
   }
 
   /* ---------- Decoración automática ---------- */
@@ -360,7 +386,8 @@
     root.querySelectorAll('.empty-state:not([data-dec])').forEach(el => {
       el.dataset.dec = '1';
       const t = el.textContent || '';
-      if (/cargando/i.test(t) || el.getAttribute('style')) return;
+      if (/cargando/i.test(t)) { el.classList.add('skel-caja'); el.innerHTML = '<span class="skel l1"></span><span class="skel l2"></span><span class="skel l3"></span><span class="sr">' + t + '</span>'; return; }
+      if (el.getAttribute('style')) return;
       el.classList.add('con-ilu');
       el.insertAdjacentHTML('afterbegin', `<span class="empty-ilu">${escena(escenaVacio(t, sec))}</span>`);
     });
@@ -390,7 +417,19 @@
   let pend = false;
   const programar = () => { if (pend) return; pend = true; queueMicrotask(() => { pend = false; try { decorarTodo(); } catch (e) { console.warn('arte', e); } }); };
 
+  function quitarSplash() {
+    const sp = document.getElementById('splash'); if (!sp) return;
+    setTimeout(() => { sp.classList.add('fuera'); setTimeout(() => sp.remove(), 450); }, sinMov() ? 0 : 950);
+  }
+  function fiestaConcierto() {
+    if (document.documentElement.dataset.evento !== 'concierto') return;
+    const k = 'resakon:fiesta', hoy = new Date().toDateString();
+    if (localStorage.getItem(k) === hoy) return;
+    localStorage.setItem(k, hoy); setTimeout(() => { confeti(200); sonido('acorde'); }, 1400);
+  }
   function iniciar() {
+    quitarSplash();
+    setTimeout(fiestaConcierto, 3000);
     const mo = new MutationObserver(programar);
     ['main', 'panel'].forEach(id => { const el = document.getElementById(id); if (el) mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] }); });
     // animación suave al cambiar de pestaña
@@ -405,5 +444,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 
-  window.ARTE = { ico, escena, medalla, confeti, celebrar, ICO, ESC };
+  window.ARTE = { ico, escena, medalla, confeti, celebrar, sonido, ICO, ESC };
 })();
