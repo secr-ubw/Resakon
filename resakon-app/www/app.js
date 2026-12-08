@@ -328,7 +328,7 @@
     // Contraseñas y anulaciones del control maestro (se procesan antes que lo demás)
     const firmasHoja = new Set(filas.map(firmaResp));
     const seg = procesarSeguridad([...filas, ...locales0.filter(l => !firmasHoja.has(firmaResp(l)))].sort((a, b) => a.t - b.t));
-    S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor;
+    S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas;
     const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
@@ -469,7 +469,8 @@
   const leerJSON = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
   function procesarSeguridad(todas) {
-    const claves = {}, anulados = new Set(), anuladoPor = {};
+    const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], validas = new Set();
+    const ok = (r) => validas.add(claveFila(r));
     const admin = ADMIN();
     const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
       const adm = claves[admin];
@@ -482,20 +483,24 @@
         const d = leerJSON(r.detalle); if (!d) continue;
         const obj = r.ensayo || r.nombre, cur = claves[obj];
         if (obj === r.nombre) {
-          if (!cur || !cur.v) { if (d.v && Number.isInteger(d.n) && (!cur || d.n === cur.n + 1)) claves[obj] = { n: d.n, v: d.v, t: r.t }; }
-          else if (d.p && sha256(d.p) === cur.v && d.v && d.n === cur.n + 1) claves[obj] = { n: d.n, v: d.v, t: r.t };
+          if (!cur || !cur.v) { if (d.v && Number.isInteger(d.n) && (!cur || d.n === cur.n + 1)) { claves[obj] = { n: d.n, v: d.v, t: r.t }; ok(r); } }
+          else if (d.p && sha256(d.p) === cur.v && d.v && d.n === cur.n + 1) { claves[obj] = { n: d.n, v: d.v, t: r.t }; ok(r); }
         } else if (r.nombre === admin && firmaAdmin(d)) {
-          claves[obj] = { n: (cur ? cur.n : -1) + 1, v: '', t: r.t };      // contraseña quitada
+          ok(r); claves[obj] = { n: (cur ? cur.n : -1) + 1, v: '', t: r.t };      // contraseña quitada
         }
+      } else if (r.tipo === 'caja' && r.nombre === admin) {
+        const d = leerJSON(r.detalle);
+        if (r.ensayo && firmaAdmin(d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
       } else if (r.tipo === 'anular' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d)) {
+          ok(r);
           if (r.respuesta === 'restaurar') { anulados.delete(r.ensayo); delete anuladoPor[r.ensayo]; }
           else { anulados.add(r.ensayo); anuladoPor[r.ensayo] = r.t; }
         }
       }
     }
-    return { claves, anulados, anuladoPor };
+    return { claves, anulados, anuladoPor, validas, cajaOps: cajaOps.filter(o => !anulados.has(o.k)) };
   }
 
   const sesion = () => store.get('sesion', {});
@@ -661,6 +666,11 @@
       case 'disp': return 'dijo qué días puede';
       case 'plan': return `preparó el plan de ${nombreEvento(r.ensayo)}`;
       case 'acta': return `escribió el acta de ${nombreEvento(r.ensayo)}`;
+      case 'caja': {
+        const m = (leerJSON(r.detalle) || {}).m || {};
+        const imp = Number(m.importe) || 0, txt = `«${m.concepto || '—'}» (${imp > 0 ? '+' : ''}${euros(imp)})`;
+        return R === 'del' ? `borró de la caja ${txt}` : R === 'edit' ? `cambió en la caja ${txt}` : `apuntó en la caja ${txt}`;
+      }
       case 'entradas': return `apuntó ${R} entradas vendidas para ${nombreEvento(r.ensayo)}`;
       case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
       case 'clave': {
@@ -700,11 +710,12 @@
       <div class="chips-f">${['', ...nombres].map(n => `<button class="chip-f ${filtro === n ? 'on' : ''}" data-hfil="${esc(n)}">${n ? esc(n) : 'Todos'}</button>`).join('')}</div>
       ${vis.length ? `<div class="hist">${vis.map(({ r, txt }) => {
         const k = claveFila(r), anul = !r.local && S.anulados.has(k);
+        const falsa = !r.local && ['clave', 'caja', 'anular'].includes(r.tipo) && !(S.validas || new Set()).has(k);
         const puede = admin && !r.local && !['clave', 'anular'].includes(r.tipo);
-        return `<div class="hrow ${anul ? 'anul' : ''}">
+        return `<div class="hrow ${anul || falsa ? 'anul' : ''}">
           ${avatar(r.nombre, 34)}
           <div class="ht"><div><b>${esc(r.nombre)}</b> ${esc(txt)}</div>
-            <small>${esc(fecha(r.t))}${r.local ? ' · ⏳ enviando a la hoja' : ''}${anul ? ' · anulado por ' + esc(ADMIN()) : ''}</small></div>
+            <small>${esc(fecha(r.t))}${r.local ? ' · ⏳ enviando a la hoja' : ''}${anul ? ' · anulado por ' + esc(ADMIN()) : ''}${falsa ? ' · ⚠️ no válido: sin permiso o contraseña incorrecta, no cuenta' : ''}</small></div>
           ${puede ? `<button class="mini" data-anular="${esc(k)}" data-rest="${anul ? '1' : ''}" title="${anul ? 'Restaurar' : 'Anular'}">${anul ? '↺' : '✕'}</button>` : ''}
         </div>`; }).join('')}</div>
         ${items.length > vis.length && !filtro ? `<button class="btn sec" data-act="hist-mas" style="margin-top:10px">Ver más</button>` : ''}`
@@ -880,10 +891,25 @@
       fijado: /^(s|x|1|true)/.test(norm(a.fijado)), hasta: parseFecha(a.hasta)
     })).filter(a => a.texto && (!a.hasta || a.hasta >= hoy))
       .sort((a, b) => (b.fijado - a.fijado) || (b.fecha || '').localeCompare(a.fecha || ''));
-    S.caja = (raw.caja || []).map(c => ({
-      fecha: parseFecha(c.fecha), concepto: String(c.concepto || '').trim(),
-      quien: String(c.quien || c.persona || '').trim(), importe: parseImporte(c.importe)
-    })).filter(c => c.concepto || c.importe).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    {
+      // Movimientos de la hoja + los que Samuel apunta, cambia o borra desde la app (firmados con su contraseña maestra)
+      const mapa = new Map(), vistos = {};
+      (raw.caja || []).map(c => ({
+        fecha: parseFecha(c.fecha), concepto: String(c.concepto || '').trim(),
+        quien: String(c.quien || c.persona || '').trim(), importe: parseImporte(c.importe)
+      })).filter(c => c.concepto || c.importe).forEach(c => {
+        const base = 'h:' + sha256([c.fecha, c.concepto, c.quien, c.importe].join('|')).slice(0, 10);
+        vistos[base] = (vistos[base] || 0) + 1;
+        const id = vistos[base] > 1 ? base + '-' + vistos[base] : base;
+        mapa.set(id, { ...c, id, origen: 'hoja' });
+      });
+      (S.cajaOps || []).forEach(o => {
+        if (o.op === 'del') { mapa.delete(o.id); return; }
+        const m = o.m;
+        mapa.set(o.id, { id: o.id, origen: 'app', fecha: parseFecha(m.fecha) || m.fecha || '', concepto: String(m.concepto || '').trim(), quien: String(m.quien || '').trim(), importe: Number(m.importe) || 0 });
+      });
+      S.caja = [...mapa.values()].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    }
     S.galeria = (raw.galeria || []).map(g => ({
       fecha: parseFecha(g.fecha), titulo: String(g.titulo || '').trim(), tipo: norm(g.tipo) || 'foto', url: safeUrl(g.enlace || g.url)
     })).filter(g => g.url).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
@@ -1016,13 +1042,60 @@
     S.caja.filter(c => c.quien && c.importe > 0).forEach(c => { porPersona[c.quien] = (porPersona[c.quien] || 0) + c.importe; });
     return `<h1 class="h-title" style="margin:6px 0 4px">Caja</h1>
       <div class="next" style="margin-top:12px"><div class="kicker">Saldo de la banda</div><div class="when ${saldo < 0 ? 'neg' : ''}">${euros(saldo)}</div>
-        <div class="meta">${S.caja.length} movimientos</div></div>
+        <div class="meta">${S.caja.length} movimiento${S.caja.length === 1 ? "" : "s"}</div></div>
       ${Object.keys(porPersona).length ? `<div class="section-label"><span>Lo que ha puesto cada uno</span></div>
         <div class="att-list">${Object.entries(porPersona).sort((a, b) => b[1] - a[1]).map(([q, n]) => `<div class="att"><span class="att-p">${avatar(q)}<b>${esc(apodoDe(q))}</b></span><span class="chip ok">${euros(n)}</span></div>`).join('')}</div>` : ''}
       <div class="section-label"><span>Movimientos</span></div>
-      ${S.caja.length ? `<div class="att-list">${S.caja.map(c => `<div class="att"><span><b>${esc(c.concepto || '—')}</b><small>${c.fecha ? esc(fmt(toDate(c.fecha), { day: 'numeric', month: 'short', year: 'numeric' })) : ''}${c.quien ? ' · ' + esc(apodoDe(c.quien)) : ''}</small></span>
-        <span class="importe ${c.importe < 0 ? 'neg' : 'pos'}">${c.importe > 0 ? '+' : ''}${euros(c.importe)}</span></div>`).join('')}</div>`
-      : '<p class="empty-state">Aún no hay movimientos. Samuel los apunta en la hoja (pestaña Caja): positivo = entra dinero, negativo = gasto.</p>'}`;
+      ${esAdmin() ? `<div class="btns2" style="margin:0 0 12px"><button class="btn" data-caja="nuevo-in">+ Entra dinero</button><button class="btn sec" data-caja="nuevo-out">− Gasto</button></div>` : ''}
+      ${S.caja.length ? `<div class="att-list">${S.caja.map(c => `<div class="att${esAdmin() ? ' caja-ed' : ''}" ${esAdmin() ? `data-caja="${esc(c.id)}" role="button"` : ''}><span><b>${esc(c.concepto || '—')}</b><small>${c.fecha ? esc(fmt(toDate(c.fecha), { day: 'numeric', month: 'short', year: 'numeric' })) : ''}${c.quien ? ' · ' + esc(apodoDe(c.quien)) : ''}</small></span>
+        <span class="importe ${c.importe < 0 ? 'neg' : 'pos'}">${c.importe > 0 ? '+' : ''}${euros(c.importe)}${esAdmin() ? ' <span class="caja-lapiz">✎</span>' : ''}</span></div>`).join('')}</div>
+        ${esAdmin() ? '<p class="hint">Toca un movimiento para cambiarlo o borrarlo. Solo tú puedes: se firma con tu contraseña maestra y queda en el Historial.</p>' : ''}`
+      : `<p class="empty-state">Aún no hay movimientos.${esAdmin() ? ' Apunta el primero con los botones de arriba.' : ` ${esc(ADMIN())} los apunta desde la app.`}</p>`}`;
+  }
+
+  function editorCaja(id) {
+    const nuevo = id.startsWith('nuevo');
+    const c = nuevo ? { fecha: isoDay(new Date()), concepto: '', quien: '', importe: 0 } : (S.caja.find(x => x.id === id) || null);
+    if (!c) return;
+    const sale = nuevo ? id === 'nuevo-out' : c.importe < 0;
+    const m = document.getElementById('modal');
+    const ms = (CFG.miembros || []).map(x => x.nombre);
+    m.innerHTML = `<div class="modal-in">
+      <div class="eq-head"><b style="text-transform:none;font-size:22px">${nuevo ? 'Nuevo movimiento' : 'Cambiar movimiento'}</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      <form id="caja-form" style="display:grid;gap:10px">
+        <div class="seg" id="caja-tipo"><button type="button" data-v="in" class="${sale ? '' : 'on'}">Entra dinero</button><button type="button" data-v="out" class="${sale ? 'on' : ''}">Gasto</button></div>
+        <label class="lab">Importe (€)<input id="caja-imp" class="inp" type="text" inputmode="decimal" value="${c.importe ? Math.abs(c.importe) : ''}" placeholder="0,00"></label>
+        <label class="lab">Concepto<input id="caja-con" class="inp" maxlength="80" value="${esc(c.concepto)}" placeholder="Ej.: cuota de diciembre, cuerdas, alquiler local"></label>
+        <label class="lab">Quién<select id="caja-quien" class="inp"><option value="">La banda</option>${ms.map(n => `<option ${c.quien === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="lab">Fecha<input id="caja-fecha" class="inp" type="date" value="${esc(c.fecha || isoDay(new Date()))}"></label>
+        <button class="btn" type="submit">Guardar</button>
+        ${nuevo ? '' : '<button class="btn sec" type="button" id="caja-borrar" style="color:#d93025">Borrar movimiento</button>'}
+      </form></div>`;
+    m.classList.add('open');
+    const tipo = m.querySelector('#caja-tipo');
+    tipo.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; tipo.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+    const enviar = async (op, mov) => {
+      try {
+        const f = await firmaMaestra();
+        store.set('sesion', { nombre: ADMIN(), v: f.av });
+        const idMov = nuevo ? 'a:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : id;
+        await enviarRespuesta({ tipo: 'caja', ensayo: idMov, respuesta: op, detalle: JSON.stringify({ m: mov, ...f }) });
+        m.classList.remove('open');
+        toast(op === 'del' ? 'Movimiento borrado' : 'Caja actualizada 💶');
+      } catch (e) { if (e.message !== 'cancelado') toast(e.message); else m.classList.add('open'); }
+      renderPanel(); render();
+    };
+    m.querySelector('#caja-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const imp = parseFloat(String(m.querySelector('#caja-imp').value).replace(',', '.'));
+      const con = m.querySelector('#caja-con').value.trim();
+      if (!(imp > 0)) return toast('Pon un importe mayor que 0');
+      if (!con) return toast('Pon un concepto');
+      const out = tipo.querySelector('.on').dataset.v === 'out';
+      enviar(nuevo ? 'add' : 'edit', { fecha: m.querySelector('#caja-fecha').value, concepto: con, quien: m.querySelector('#caja-quien').value, importe: Math.round((out ? -imp : imp) * 100) / 100 });
+    });
+    const borrar = m.querySelector('#caja-borrar');
+    if (borrar) borrar.addEventListener('click', () => { if (confirm('¿Borrar este movimiento de la caja?')) enviar('del', { concepto: c.concepto, importe: c.importe }); });
   }
 
   /* ---------- Galería ---------- */
@@ -2828,7 +2901,7 @@
     if (ev.target.id === 'modal') { ev.target.classList.remove('open'); return; }
     const zona = ev.target.closest('.esc-cancion');
     if (zona && !ev.target.closest('button') && !zona.querySelector('.esc-letra')) { const e = evento(Esc.ev); const n = e ? (e.canciones.length || S.data.canciones.length) : 0; if (Esc.i < n) { Esc.i++; pintarEscenario(); } return; }
-    const el = ev.target.closest('button, [data-url]');
+    const el = ev.target.closest('button, [data-url], [data-caja]');
     if (!el) return;
     const d = el.dataset;
 
@@ -2874,6 +2947,7 @@
     if (d.hfil !== undefined) { S.histFiltro = d.hfil; S.histMax = 80; renderPanel(true); return; }
     if (d.anular) { anularFila(d.anular, !!d.rest); return; }
     if (d.quitarclave) { quitarClave(d.quitarclave); return; }
+    if (d.caja) { if (esAdmin()) editorCaja(d.caja); return; }
     if (d.prog) {
       const c = S.detalle && cancion(S.detalle.id);
       if (!c || S.guardando) return;
