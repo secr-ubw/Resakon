@@ -712,3 +712,40 @@ button.aviso { display: block; width: 100%; text-align: left; font: inherit; }
 .lab .inp { color: var(--text); font-weight: 400; }
 .caja-ed { cursor: pointer; }
 .caja-lapiz { color: var(--muted); font-size: 13px; margin-left: 4px; }
+.ilu .cable { fill: none; stroke: var(--il-d); stroke-width: 6; stroke-linecap: round; }
+:root[data-theme="dark"] .ilu .cable { stroke: var(--il-l); }
+
+/* Redes, contactos, préstamos y cuotas */
+.post, .prest { display: flex; align-items: center; gap: 10px; padding: 12px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
+.post.hecho, .prest.hecho { opacity: .6; }
+.post.tarde { border-color: #f2a900; }
+.post-t { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
+.post-t small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.post-ok { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--accent); background: none; color: #fff; font-weight: 800; display: grid; place-items: center; }
+.post.hecho .post-ok { background: var(--accent); }
+.mini-link { background: none; border: 0; padding: 4px 0 0; color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 700; }
+.plan-anuncio { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 12px 12px; margin-bottom: 10px; }
+.pa { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pa:last-child { border-bottom: 0; }
+.pa small { display: block; color: var(--muted); font-size: 12px; }
+.pa-d { flex: none; width: 46px; font-weight: 800; color: var(--accent); font-size: 12.5px; padding-top: 2px; }
+.contacto { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 8px; }
+.ct-h { display: flex; justify-content: space-between; gap: 8px; }
+.ct-h small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ct-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ct-b:empty { display: none; }
+.pr-av { display: flex; align-items: center; gap: 2px; flex: none; color: var(--muted); font-size: 12px; }
+.aviso.ok { border-color: #1aa260; }
+.aviso-cuota { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin-bottom: 12px; border-color: #f2a900; }
+.cuota-tabla { overflow-x: auto; margin: 6px -4px 10px; }
+.cuota-tabla table { border-collapse: separate; border-spacing: 4px; width: 100%; }
+.cuota-tabla th { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: capitalize; }
+.cuota-tabla th small { display: block; font-weight: 500; font-size: 10.5px; }
+.cuota-tabla tbody th { text-align: left; white-space: nowrap; }
+.cuota-tabla tbody th span { margin-left: 6px; vertical-align: middle; color: var(--text); text-transform: none; }
+.cq { width: 100%; min-width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); font-weight: 800; color: var(--muted); }
+.cq.ok { background: #1aa260; border-color: #1aa260; color: #fff; }
+.cq.dice { background: #fff4d6; border-color: #f2a900; color: #8a5a00; }
+.cq.no { color: #d93025; }
+.cq:disabled { opacity: 1; }
+:root[data-theme="dark"] .cq.dice { background: #3a2f10; color: #ffc933; }

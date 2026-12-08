@@ -23,6 +23,10 @@
     grabadora: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
     historial: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/>',
     maestro: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+    cuotas: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M7 15h4"/><circle cx="16.5" cy="15" r="1.3"/>',
+    prestamos: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
+    redes: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M12 15.5s-3.5-2-3.5-4.3a1.8 1.8 0 0 1 3.5-.6 1.8 1.8 0 0 1 3.5.6c0 2.3-3.5 4.3-3.5 4.3z"/>',
+    contactos: '<rect x="4" y="3" width="15" height="18" rx="3"/><circle cx="11.5" cy="10" r="2.6"/><path d="M7.5 17c.7-2 2.2-3 4-3s3.3 1 4 3M21 7v3M21 13v3"/>',
     metronomo: '<path d="M9 3h6l4 18H5z"/><path d="M12 16l4.5-9M6 17h12"/>',
     // glifos de medallas
     pua: '<path d="M12 20.5c-2.5-2-7-7.3-7-11.5 0-3 3-5 7-5s7 2 7 5c0 4.2-4.5 9.5-7 11.5z"/>',
@@ -210,6 +214,23 @@
       ${[0, 1, 2, 3].map(i => `<rect class="${i === 1 ? 's' : 'b2'}" x="${126}" y="${30 + i * 16}" width="24" height="8" rx="4"/>`).join('')}
       ${BRILLO(22, 96)}`,
 
+    redes: `${BLOB}
+      <rect class="d" x="56" y="10" width="50" height="100" rx="10"/>
+      <rect class="c" x="61" y="20" width="40" height="76" rx="4"/>
+      <rect class="s" x="65" y="25" width="32" height="30" rx="3"/>
+      <path class="a" d="M81 70s-9-5-9-11a4.5 4.5 0 0 1 9-1.5 4.5 4.5 0 0 1 9 1.5c0 6-9 11-9 11z"/>
+      <rect class="b2" x="65" y="80" width="24" height="4" rx="2"/><rect class="b2" x="65" y="87" width="16" height="4" rx="2"/>
+      <circle class="a" cx="122" cy="34" r="11"/><path class="lc" d="M117 34h10M122 29v10"/>
+      <circle class="s" cx="38" cy="74" r="9"/><path class="lc" d="M34 74l3 3 5-6"/>
+      ${BRILLO(132, 86)}${PUNTO(30, 30, 3)}`,
+
+    prestamos: `${BLOB}
+      <path class="cable" d="M34 84c0-30 30-40 46-22s46 8 46-22"/>
+      <rect class="d" x="22" y="84" width="24" height="12" rx="3"/><rect class="a" x="28" y="96" width="12" height="14" rx="2"/>
+      <rect class="d" x="114" y="28" width="24" height="12" rx="3" transform="rotate(180 126 34)"/><rect class="a" x="120" y="14" width="12" height="14" rx="2"/>
+      <path class="la" d="M62 104h36l-8-7M98 16H62l8 7"/>
+      ${BRILLO(140, 96)}${PUNTO(20, 30, 3)}`,
+
     maestro: `${BLOB}
       <path class="a" d="M80 14l36 14v26c0 24-16 42-36 52-20-10-36-28-36-52V28z"/>
       <path class="c op2" d="M80 26l26 10v18c0 18-11 31-26 39z"/>
@@ -301,7 +322,9 @@
     fechas: ['calendario', 'Elegid el mejor día'], salas: ['salas', 'Sitios donde tocar'],
     practica: ['practica', 'Lo que practica cada uno'], estadisticas: ['estadisticas', 'Quién viene a los ensayos'],
     grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'],
-    historial: ['historial', 'Quién ha cambiado qué y cuándo'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
+    historial: ['historial', 'Quién ha cambiado qué y cuándo'],
+    cuotas: ['caja', 'Quién está al día'], prestamos: ['prestamos', 'Quién tiene qué'],
+    redes: ['redes', 'Qué se sube, cuándo y quién'], contactos: ['ficha', 'Gente útil para la banda'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
   };
   const VISTA = { calendario: ['calendario', 'Ensayos y conciertos'], banda: ['banda', 'Todo lo de Resakon'], perfil: ['perfil', 'Tu instrumento, tu foto y tus ajustes'] };
 

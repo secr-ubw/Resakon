@@ -328,12 +328,13 @@
     // Contraseñas y anulaciones del control maestro (se procesan antes que lo demás)
     const firmasHoja = new Set(filas.map(firmaResp));
     const seg = procesarSeguridad([...filas, ...locales0.filter(l => !firmasHoja.has(firmaResp(l)))].sort((a, b) => a.t - b.t));
-    S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas;
+    S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas; S.cuotaCfg = seg.cuotaCfg;
     const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
     const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, planes = {}, actas = {}, entradas = {}, objetivos = {};
+    procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
@@ -471,6 +472,7 @@
   function procesarSeguridad(todas) {
     const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], validas = new Set();
     const ok = (r) => validas.add(claveFila(r));
+    let cuotaCfg = null;
     const admin = ADMIN();
     const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
       const adm = claves[admin];
@@ -488,6 +490,9 @@
         } else if (r.nombre === admin && firmaAdmin(d)) {
           ok(r); claves[obj] = { n: (cur ? cur.n : -1) + 1, v: '', t: r.t };      // contraseña quitada
         }
+      } else if (r.tipo === 'cuotacfg' && r.nombre === admin) {
+        const d = leerJSON(r.detalle);
+        if (d && firmaAdmin(d)) { ok(r); cuotaCfg = d.c || null; }
       } else if (r.tipo === 'caja' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
@@ -500,7 +505,7 @@
         }
       }
     }
-    return { claves, anulados, anuladoPor, validas, cajaOps: cajaOps.filter(o => !anulados.has(o.k)) };
+    return { claves, anulados, anuladoPor, validas, cuotaCfg, cajaOps: cajaOps.filter(o => !anulados.has(o.k)) };
   }
 
   const sesion = () => store.get('sesion', {});
@@ -671,6 +676,11 @@
         const imp = Number(m.importe) || 0, txt = `«${m.concepto || '—'}» (${imp > 0 ? '+' : ''}${euros(imp)})`;
         return R === 'del' ? `borró de la caja ${txt}` : R === 'edit' ? `cambió en la caja ${txt}` : `apuntó en la caja ${txt}`;
       }
+      case 'post': { const d = leerJSON(r.detalle) || {}; return R === 'hecho' ? 'marcó como publicada una publicación' : R === 'pendiente' ? 'volvió a dejar pendiente una publicación' : R === 'del' ? 'borró una publicación' : R === 'edit' ? `cambió la publicación «${d.texto || ''}»` : `añadió a redes «${d.texto || ''}»`; }
+      case 'contacto': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró un contacto' : R === 'edit' ? `cambió el contacto ${d.nombre || ''}` : `añadió el contacto ${d.nombre || ''} (${d.rol || ''})`; }
+      case 'prestamo': { const d = leerJSON(r.detalle) || {}; return R === 'devuelto' ? 'marcó un préstamo como devuelto' : R === 'activo' ? 'volvió a marcar un préstamo como prestado' : R === 'del' ? 'borró un préstamo' : `apuntó: ${d.de || '?'} le deja «${d.que || ''}» a ${d.a || '?'}`; }
+      case 'cuota': return R === 'no' ? `quitó su aviso de pago de ${nombreMes(r.ensayo)}` : `avisó de que ha pagado la cuota de ${nombreMes(r.ensayo)}`;
+      case 'cuotacfg': { const c = (leerJSON(r.detalle) || {}).c || {}; return `configuró las cuotas: ${euros(Number(c.importe) || 0)} al mes desde ${c.desde ? nombreMes(c.desde) : '?'}`; }
       case 'entradas': return `apuntó ${R} entradas vendidas para ${nombreEvento(r.ensayo)}`;
       case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
       case 'clave': {
@@ -710,7 +720,7 @@
       <div class="chips-f">${['', ...nombres].map(n => `<button class="chip-f ${filtro === n ? 'on' : ''}" data-hfil="${esc(n)}">${n ? esc(n) : 'Todos'}</button>`).join('')}</div>
       ${vis.length ? `<div class="hist">${vis.map(({ r, txt }) => {
         const k = claveFila(r), anul = !r.local && S.anulados.has(k);
-        const falsa = !r.local && ['clave', 'caja', 'anular'].includes(r.tipo) && !(S.validas || new Set()).has(k);
+        const falsa = !r.local && ['clave', 'caja', 'anular', 'cuotacfg'].includes(r.tipo) && !(S.validas || new Set()).has(k);
         const puede = admin && !r.local && !['clave', 'anular'].includes(r.tipo);
         return `<div class="hrow ${anul || falsa ? 'anul' : ''}">
           ${avatar(r.nombre, 34)}
@@ -1098,6 +1108,261 @@
     if (borrar) borrar.addEventListener('click', () => { if (confirm('¿Borrar este movimiento de la caja?')) enviar('del', { concepto: c.concepto, importe: c.importe }); });
   }
 
+
+  /* ================= Redes, contactos, préstamos y cuotas ================= */
+  const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const nombresBanda = () => (CFG.miembros || []).map(m => m.nombre);
+  function procesarColecciones(rows) {
+    const col = { post: new Map(), contacto: new Map(), prestamo: new Map() };
+    const cuotaAviso = {};
+    const admin = ADMIN();
+    for (const r of rows) {
+      if (!r.nombre) continue;
+      if (r.tipo === 'cuota' && r.ensayo) { (cuotaAviso[r.ensayo] = cuotaAviso[r.ensayo] || {})[r.nombre] = r.respuesta !== 'no'; continue; }
+      const m = col[r.tipo]; if (!m || !r.ensayo) continue;
+      const op = r.respuesta || 'add', cur = m.get(r.ensayo);
+      const d = leerJSON(r.detalle) || {};
+      const dueño = cur ? cur.autor : r.nombre;
+      const implicado = cur && r.tipo === 'prestamo' && (cur.de === r.nombre || cur.a === r.nombre);
+      if (op === 'add') { if (!cur) m.set(r.ensayo, { ...d, id: r.ensayo, autor: r.nombre, t: r.t, estado: r.tipo === 'post' ? 'pendiente' : 'activo' }); }
+      else if (!cur) continue;
+      else if (op === 'edit') { if (r.nombre === dueño || r.nombre === admin || implicado) m.set(r.ensayo, { ...cur, ...d, id: cur.id, autor: cur.autor }); }
+      else if (op === 'del') { if (r.nombre === dueño || r.nombre === admin) m.delete(r.ensayo); }
+      else if (op === 'hecho' || op === 'pendiente') m.set(r.ensayo, { ...cur, estado: op, porQuien: r.nombre });
+      else if (op === 'devuelto' || op === 'activo') { if (r.nombre === dueño || r.nombre === admin || implicado) m.set(r.ensayo, { ...cur, estado: op, cuando: r.t, porQuien: r.nombre }); }
+    }
+    S.posts = [...col.post.values()].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+    S.contactos = [...col.contacto.values()].sort((a, b) => (a.rol || '').localeCompare(b.rol || '') || (a.nombre || '').localeCompare(b.nombre || ''));
+    S.prestamos = [...col.prestamo.values()].sort((a, b) => b.t - a.t);
+    S.cuotaAviso = cuotaAviso;
+  }
+  async function enviarCol(tipo, id, op, datos, msg) {
+    try { await enviarRespuesta({ tipo, ensayo: id, respuesta: op, detalle: datos ? JSON.stringify(datos) : '' }); if (msg) toast(msg); }
+    catch (e) { toast('No se pudo: ' + e.message); }
+    renderPanel(); render();
+  }
+  /* Formulario genérico en ventana */
+  function formModal(titulo, campos, val, onOk, onBorrar) {
+    const m = document.getElementById('modal');
+    const campo = (c) => {
+      const v = val[c.k] ?? c.def ?? '';
+      if (c.type === 'select') return `<label class="lab">${c.label}<select class="inp" data-k="${c.k}">${c.opts.map(o => { const [ov, ot] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(ov)}" ${String(v) === String(ov) ? 'selected' : ''}>${esc(ot)}</option>`; }).join('')}</select></label>`;
+      if (c.type === 'textarea') return `<label class="lab">${c.label}<textarea class="inp" rows="3" data-k="${c.k}" placeholder="${esc(c.ph || '')}">${esc(v)}</textarea></label>`;
+      return `<label class="lab">${c.label}<input class="inp" data-k="${c.k}" type="${c.type || 'text'}" ${c.type === 'tel' ? 'inputmode="tel"' : ''} value="${esc(v)}" placeholder="${esc(c.ph || '')}" maxlength="${c.max || 120}"></label>`;
+    };
+    m.innerHTML = `<div class="modal-in">
+      <div class="eq-head"><b style="text-transform:none;font-size:22px">${esc(titulo)}</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      <form id="gen-form" style="display:grid;gap:10px">${campos.map(campo).join('')}
+        <button class="btn" type="submit">Guardar</button>
+        ${onBorrar ? '<button class="btn sec" type="button" id="gen-borrar" style="color:#d93025">Borrar</button>' : ''}</form></div>`;
+    m.classList.add('open');
+    m.querySelector('#gen-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const out = {}; m.querySelectorAll('[data-k]').forEach(i => { out[i.dataset.k] = i.value.trim(); });
+      const falta = campos.find(c => c.req && !out[c.k]);
+      if (falta) return toast('Falta: ' + falta.label);
+      m.classList.remove('open'); onOk(out);
+    });
+    const b = m.querySelector('#gen-borrar');
+    if (b) b.addEventListener('click', () => { if (confirm('¿Seguro que quieres borrarlo?')) { m.classList.remove('open'); onBorrar(); } });
+  }
+  const puedeTocar = (x) => x && (x.autor === S.perfil.nombre || esAdmin());
+  const copiar = (txt) => (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Texto copiado')).catch(() => prompt('Copia esto:', txt));
+
+  /* ---------- Redes sociales ---------- */
+  const REDES = { instagram: '📸 Instagram', tiktok: '🎵 TikTok', youtube: '▶️ YouTube', facebook: '👍 Facebook', x: '✖️ X', otra: '🌐 Otra' };
+  const fechaCorta = (f) => f ? fmt(toDate(f), { weekday: 'short', day: 'numeric', month: 'short' }) : 'sin fecha';
+  function planAnuncio(e) {
+    const f = toDate(e.fecha), dia = (n) => { const d = new Date(f); d.setDate(d.getDate() + n); return isoDay(d); };
+    const fechaTxt = fmt(f, { weekday: 'long', day: 'numeric', month: 'long' });
+    const lugar = e.lugar || 'la sala', hora = e.inicio ? ' a las ' + e.inicio : '';
+    return [
+      { n: -14, red: 'instagram', texto: `Cartel del concierto en ${lugar}`, copy: `🔥 ¡Concierto! Resakon en ${lugar} el ${fechaTxt}${hora}. Apuntadlo y traed a vuestra gente 🤘 #Resakon #rock #directo` },
+      { n: -10, red: 'tiktok', texto: 'Vídeo corto de un ensayo (15-30 s del mejor tema)', copy: `Así suena lo que vamos a tocar en ${lugar} 👀 ${fechaTxt} 🔊 #Resakon #ensayo #banda` },
+      { n: -7, red: 'instagram', texto: 'Presentar a un miembro de la banda (foto + instrumento)', copy: `Os presentamos a quien estará dándolo todo en ${lugar} el ${fechaTxt} 🎸🥁🎹 #Resakon` },
+      { n: -3, red: 'instagram', texto: 'Story con cuenta atrás y el setlist en secreto', copy: `¡3 días! ⏳ ${lugar}, ${fechaTxt}${hora}. ¿Qué canción queréis que toquemos? 👇` },
+      { n: -1, red: 'instagram', texto: 'Recordatorio: mañana tocamos (hora y dirección)', copy: `MAÑANA 🔥 Resakon en ${lugar}${hora}. ¡Os esperamos! 🤘` },
+      { n: 0, red: 'instagram', texto: 'Stories en directo: prueba de sonido y concierto', copy: `Ya estamos en ${lugar} 🎶 ¡Hoy se lía! #Resakon` },
+      { n: 1, red: 'instagram', texto: 'Fotos y vídeo del concierto + dar las gracias a la sala', copy: `GRACIAS ${lugar} ❤️ Qué noche. Gracias a todos los que vinisteis 🙌 #Resakon` }
+    ].map(x => ({ ...x, fecha: dia(x.n) }));
+  }
+  function seccionRedes() {
+    const hoy = isoDay(new Date());
+    const pend = S.posts.filter(p => p.estado !== 'hecho');
+    const hechos = S.posts.filter(p => p.estado === 'hecho').slice(-10).reverse();
+    const conc = futuros().filter(e => e.tipo === 'concierto').slice(0, 2);
+    const fila = (p) => `<div class="post ${p.estado === 'hecho' ? 'hecho' : ''} ${p.estado !== 'hecho' && p.fecha && p.fecha < hoy ? 'tarde' : ''}">
+        <button class="post-ok" data-post-estado="${esc(p.id)}" title="Marcar como hecho">${p.estado === 'hecho' ? '✓' : ''}</button>
+        <div class="post-t"><b>${esc(p.texto || '—')}</b>
+          <small>${esc(REDES[p.red] || p.red || '')} · ${esc(fechaCorta(p.fecha))}${p.quien ? ' · ' + esc(apodoDe(p.quien)) : ' · <i>sin asignar</i>'}${p.estado !== 'hecho' && p.fecha && p.fecha < hoy ? ' · ⚠️ con retraso' : ''}</small>
+          ${p.copy ? `<button class="mini-link" data-copiar="${esc(p.copy)}">Copiar texto sugerido</button>` : ''}</div>
+        <button class="mini" data-post="${esc(p.id)}">✎</button></div>`;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Redes sociales</h1>
+      <button class="btn" data-post="nuevo" style="margin:10px 0 4px">+ Publicación</button>
+      <div class="section-label"><span>Por publicar</span><span>${pend.length}</span></div>
+      ${pend.length ? pend.map(fila).join('') : '<p class="empty-state">No hay publicaciones pendientes.</p>'}
+      ${conc.map(e => { const k = claveEv(e); const ya = S.posts.some(p => p.ev === k);
+        return `<div class="section-label"><span>Anunciar ${esc(e.lugar || 'el concierto')} · ${esc(fechaCorta(e.fecha))}</span></div>
+        <div class="plan-anuncio">${planAnuncio(e).map(x => `<div class="pa"><span class="pa-d">${x.n === 0 ? 'Día D' : (x.n > 0 ? '+' : '') + x.n + ' d'}</span><div><b>${esc(x.texto)}</b><small>${esc(REDES[x.red])} · ${esc(fechaCorta(x.fecha))}</small><button class="mini-link" data-copiar="${esc(x.copy)}">Copiar texto</button></div></div>`).join('')}
+        ${ya ? '<p class="hint">✓ Este plan ya está en el calendario de publicaciones.</p>' : `<button class="btn sec" data-plan-redes="${esc(k)}">Añadir este plan al calendario</button>`}</div>`; }).join('')}
+      ${hechos.length ? `<div class="section-label"><span>Ya publicado</span></div>${hechos.map(fila).join('')}` : ''}`;
+  }
+  function editorPost(id) {
+    const p = id === 'nuevo' ? null : S.posts.find(x => x.id === id);
+    if (p && !puedeTocar(p) && p.quien !== S.perfil.nombre) return toast('Solo puede cambiarla quien la creó o ' + ADMIN());
+    formModal(p ? 'Cambiar publicación' : 'Nueva publicación', [
+      { k: 'texto', label: 'Qué se publica', req: true, ph: 'Ej.: cartel del concierto' },
+      { k: 'red', label: 'Red', type: 'select', opts: Object.entries(REDES) },
+      { k: 'fecha', label: 'Cuándo', type: 'date', def: isoDay(new Date()) },
+      { k: 'quien', label: 'Quién lo sube', type: 'select', opts: [['', 'Sin asignar'], ...nombresBanda()] },
+      { k: 'copy', label: 'Texto para la publicación (opcional)', type: 'textarea' }
+    ], p || { quien: S.perfil.nombre }, (v) => p ? enviarCol('post', p.id, 'edit', v, 'Publicación guardada') : enviarCol('post', 'p:' + nuevoId(), 'add', v, 'Publicación añadida 📸'),
+    p && puedeTocar(p) ? () => enviarCol('post', p.id, 'del', null, 'Publicación borrada') : null);
+  }
+  async function añadirPlanRedes(k) {
+    const e = S.data.eventos.find(x => claveEv(x) === k); if (!e) return;
+    for (const x of planAnuncio(e)) {
+      try { await enviarRespuesta({ tipo: 'post', ensayo: 'p:' + nuevoId(), respuesta: 'add', detalle: JSON.stringify({ texto: x.texto, red: x.red, fecha: x.fecha, quien: '', copy: x.copy, ev: k }) }); }
+      catch (err) { toast('No se pudo: ' + err.message); break; }
+    }
+    toast('Plan añadido: repartíos quién sube cada cosa'); renderPanel(); render();
+  }
+
+  /* ---------- Contactos ---------- */
+  const ROLES = ['Técnico de sonido', 'Fotógrafo/a', 'Vídeo', 'Tienda de música', 'Alquiler de equipo', 'Local de ensayo', 'Sala / programador', 'Diseño / cartelería', 'Prensa / radio', 'Otro'];
+  function seccionContactos() {
+    const grupos = {};
+    S.contactos.forEach(c => { (grupos[c.rol || 'Otro'] = grupos[c.rol || 'Otro'] || []).push(c); });
+    const tel = (t) => String(t || '').replace(/[^\d+]/g, '');
+    const wa = (t) => { let n = tel(t).replace(/^\+/, ''); if (/^[6789]\d{8}$/.test(n)) n = '34' + n; return n; };
+    return `<h1 class="h-title" style="margin:6px 0 4px">Contactos</h1>
+      <button class="btn" data-contacto="nuevo" style="margin:10px 0 4px">+ Contacto</button>
+      ${S.contactos.length ? Object.entries(grupos).map(([rol, cs]) => `<div class="section-label"><span>${esc(rol)}</span></div>
+        ${cs.map(c => `<div class="contacto"><div class="ct-h"><div><b>${esc(c.nombre)}</b>${c.notas ? `<small>${esc(c.notas)}</small>` : ''}</div><button class="mini" data-contacto="${esc(c.id)}">✎</button></div>
+          <div class="ct-b">${c.tel ? `<button class="chip-f" data-url="tel:${esc(tel(c.tel))}">📞 Llamar</button><button class="chip-f" data-url="https://wa.me/${esc(wa(c.tel))}">💬 WhatsApp</button>` : ''}
+          ${c.email ? `<button class="chip-f" data-url="mailto:${esc(c.email)}">✉️ Email</button>` : ''}${c.web ? `<button class="chip-f" data-url="${esc(safeUrl(c.web))}">🌐 Web</button>` : ''}</div></div>`).join('')}`).join('')
+      : '<p class="empty-state">Aún no hay contactos. Añadid el técnico de sonido, la tienda de música…</p>'}
+      <p class="hint">Solo contactos de trabajo (tiendas, técnicos, salas). Como la hoja de Google es accesible con el enlace, no pongáis números personales de nadie que no esté de acuerdo.</p>`;
+  }
+  function editorContacto(id) {
+    const c = id === 'nuevo' ? null : S.contactos.find(x => x.id === id);
+    if (c && !puedeTocar(c)) return toast('Solo puede cambiarlo quien lo añadió o ' + ADMIN());
+    formModal(c ? 'Cambiar contacto' : 'Nuevo contacto', [
+      { k: 'nombre', label: 'Nombre', req: true, ph: 'Ej.: Pablo (sonido L\'ampli)' },
+      { k: 'rol', label: 'Qué hace', type: 'select', opts: ROLES },
+      { k: 'tel', label: 'Teléfono', type: 'tel', ph: '600 000 000' },
+      { k: 'email', label: 'Email', type: 'email' },
+      { k: 'web', label: 'Web o Instagram', ph: 'https://…' },
+      { k: 'notas', label: 'Notas', ph: 'Ej.: cobra 50 € por bolo, avisar con 2 semanas' }
+    ], c || {}, (v) => c ? enviarCol('contacto', c.id, 'edit', v, 'Contacto guardado') : enviarCol('contacto', 'c:' + nuevoId(), 'add', v, 'Contacto añadido'),
+    c ? () => enviarCol('contacto', c.id, 'del', null, 'Contacto borrado') : null);
+  }
+
+  /* ---------- Préstamos ---------- */
+  function seccionPrestamos() {
+    const act = S.prestamos.filter(p => p.estado !== 'devuelto');
+    const dev = S.prestamos.filter(p => p.estado === 'devuelto').slice(0, 15);
+    const yo = S.perfil.nombre;
+    const fila = (p) => { const puede = p.de === yo || p.a === yo || puedeTocar(p);
+      return `<div class="prest ${p.estado === 'devuelto' ? 'hecho' : ''}">
+        <div class="pr-av">${avatar(p.de, 30)}<span>→</span>${avatar(p.a, 30)}</div>
+        <div class="post-t"><b>${esc(p.que)}</b><small>${esc(apodoDe(p.de))} se lo ha dejado a ${esc(apodoDe(p.a))} · ${esc(fechaCorta(p.fecha))}${p.nota ? ' · ' + esc(p.nota) : ''}${p.estado === 'devuelto' ? ' · devuelto' : ''}</small></div>
+        ${puede ? (p.estado === 'devuelto' ? `<button class="mini" data-prest-dev="${esc(p.id)}" title="Volver a marcar como prestado">↺</button>` : `<button class="btn sec" style="width:auto;padding:7px 10px;font-size:13px" data-prest-dev="${esc(p.id)}">Devuelto</button>`) : ''}
+      </div>`; };
+    const mio = act.filter(p => p.a === yo), dejado = act.filter(p => p.de === yo);
+    return `<h1 class="h-title" style="margin:6px 0 4px">Préstamos</h1>
+      <button class="btn" data-prestamo="nuevo" style="margin:10px 0 4px">+ Préstamo</button>
+      ${yo && (mio.length || dejado.length) ? `<div class="aviso">${mio.length ? `Tienes ${mio.length} cosa${mio.length > 1 ? 's' : ''} de otros: ${mio.map(p => esc(p.que) + ' (' + esc(apodoDe(p.de)) + ')').join(', ')}. ` : ''}${dejado.length ? `Has dejado ${dejado.length}: ${dejado.map(p => esc(p.que) + ' (a ' + esc(apodoDe(p.a)) + ')').join(', ')}.` : ''}</div>` : ''}
+      <div class="section-label"><span>Ahora mismo prestado</span><span>${act.length}</span></div>
+      ${act.length ? act.map(fila).join('') : '<p class="empty-state">Nadie tiene nada de nadie. ¡Todo en su sitio!</p>'}
+      ${dev.length ? `<div class="section-label"><span>Ya devuelto</span></div>${dev.map(fila).join('')}` : ''}`;
+  }
+  function editorPrestamo() {
+    const yo = S.perfil.nombre, ms = nombresBanda();
+    formModal('Nuevo préstamo', [
+      { k: 'que', label: 'Qué', req: true, ph: 'Ej.: jack de 3 m, pedal de distorsión' },
+      { k: 'de', label: 'De quién es', type: 'select', opts: ms, def: yo },
+      { k: 'a', label: 'Quién lo tiene', type: 'select', opts: ms, def: ms.find(n => n !== yo) },
+      { k: 'fecha', label: 'Desde', type: 'date', def: isoDay(new Date()) },
+      { k: 'nota', label: 'Nota (opcional)', ph: 'Ej.: devolver en el próximo ensayo' }
+    ], {}, (v) => { if (v.de === v.a) return toast('El dueño y quien lo tiene no pueden ser la misma persona'); enviarCol('prestamo', 'l:' + nuevoId(), 'add', v, 'Préstamo apuntado'); });
+  }
+
+  /* ---------- Cuotas mensuales ---------- */
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const nombreMes = (ym) => { const [y, m] = ym.split('-').map(Number); return MESES[m - 1] + (y !== new Date().getFullYear() ? ' ' + y : ''); };
+  const mesActual = () => isoDay(new Date()).slice(0, 7);
+  function mesesCuota() {
+    const c = S.cuotaCfg; if (!c || !c.desde) return [];
+    const out = []; let [y, m] = c.desde.split('-').map(Number); const fin = mesActual();
+    for (let i = 0; i < 60; i++) { const ym = `${y}-${pad(m)}`; if (ym > fin) break; out.push(ym); m++; if (m > 12) { m = 1; y++; } }
+    return out;
+  }
+  const cuotaPagada = (mes, nombre) => (S.caja || []).some(c => c.id === `q:${mes}:${nombre}`);
+  const cuotaDice = (mes, nombre) => !!((S.cuotaAviso || {})[mes] || {})[nombre];
+  const miembrosCuota = () => { const c = S.cuotaCfg || {}; return nombresBanda().filter(n => !(c.exentos || []).includes(n)); };
+  function cuotasPendientes(nombre) {
+    if (!S.cuotaCfg || !miembrosCuota().includes(nombre)) return [];
+    return mesesCuota().filter(m => !cuotaPagada(m, nombre));
+  }
+  function avisoCuota() {
+    const yo = S.perfil.nombre; const p = yo ? cuotasPendientes(yo) : [];
+    if (!p.length) return '';
+    const imp = (S.cuotaCfg.importe || 0) * p.length;
+    return `<button class="aviso aviso-cuota" data-sec="cuotas">💶 Te falta pagar la cuota de ${p.map(nombreMes).join(', ')} (${euros(imp)}). Toca para avisar a ${esc(ADMIN())} cuando la pagues.</button>`;
+  }
+  function seccionCuotas() {
+    const c = S.cuotaCfg, admin = esAdmin(), yo = S.perfil.nombre;
+    if (!c) return `<h1 class="h-title" style="margin:6px 0 4px">Cuotas</h1>
+      ${admin ? `<p class="hint">Pon cuánto paga cada uno al mes y desde cuándo. Cuando confirmes un pago, se apunta solo en la caja.</p><button class="btn" data-act="cuota-cfg">Configurar cuotas</button>`
+        : `<p class="empty-state">${esc(ADMIN())} todavía no ha configurado las cuotas.</p>`}`;
+    const meses = mesesCuota().slice(-6), ms = miembrosCuota();
+    const celda = (m, n) => {
+      const pag = cuotaPagada(m, n), dice = cuotaDice(m, n);
+      const cls = pag ? 'ok' : dice ? 'dice' : 'no';
+      const sim = pag ? '✓' : dice ? '⏳' : '✗';
+      const clic = admin ? `data-cuota="${m}|${esc(n)}"` : (n === yo && !pag ? `data-cuota-yo="${m}"` : '');
+      return `<td><button class="cq ${cls}" ${clic} ${clic ? '' : 'disabled'}>${sim}</button></td>`;
+    };
+    const mias = yo ? cuotasPendientes(yo) : [];
+    const totalMes = (m) => ms.filter(n => cuotaPagada(m, n)).length;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Cuotas</h1>
+      <p class="hint" style="margin-top:0">${euros(c.importe)} al mes por persona desde ${esc(nombreMes(c.desde))}. ✓ pagado · ⏳ dice que ha pagado (falta que ${esc(ADMIN())} lo confirme) · ✗ pendiente.</p>
+      ${ms.includes(yo) ? (mias.length ? `<div class="aviso">Te falta: ${mias.map(m => `<b>${esc(nombreMes(m))}</b>${cuotaDice(m, yo) ? ' (avisado ⏳)' : ''}`).join(', ')}. Toca tu casilla cuando pagues para avisar a ${esc(ADMIN())}.</div>` : '<div class="aviso ok">✓ Estás al día con las cuotas.</div>') : ''}
+      <div class="cuota-tabla"><table><thead><tr><th></th>${meses.map(m => `<th>${esc(nombreMes(m).slice(0, 3))}<small>${totalMes(m)}/${ms.length}</small></th>`).join('')}</tr></thead>
+        <tbody>${ms.map(n => `<tr><th>${avatar(n, 26)}<span>${esc(apodoDe(n))}</span></th>${meses.map(m => celda(m, n)).join('')}</tr>`).join('')}</tbody></table></div>
+      ${admin ? `<p class="hint">Toca una casilla para confirmar el pago (se suma a la caja) o quitarlo. Se firma con tu contraseña maestra.</p><button class="btn sec" data-act="cuota-cfg">Cambiar importe o meses</button>` : ''}`;
+  }
+  function configCuotas() {
+    const c = S.cuotaCfg || { importe: 5, desde: mesActual(), exentos: [] };
+    formModal('Configurar cuotas', [
+      { k: 'importe', label: 'Cuota al mes (€)', ph: '5', req: true },
+      { k: 'desde', label: 'Desde qué mes', type: 'month', req: true },
+      { k: 'exentos', label: 'Quién NO paga (nombres separados por comas, opcional)', ph: 'Ej.: Artau' }
+    ], { importe: String(c.importe), desde: c.desde, exentos: (c.exentos || []).join(', ') }, async (v) => {
+      const imp = parseFloat(String(v.importe).replace(',', '.'));
+      if (!(imp > 0)) return toast('Pon un importe válido');
+      const exentos = v.exentos.split(',').map(x => x.trim()).filter(x => nombresBanda().includes(x));
+      try {
+        const f = await firmaMaestra(); store.set('sesion', { nombre: ADMIN(), v: f.av });
+        await enviarRespuesta({ tipo: 'cuotacfg', ensayo: 'cuotas', respuesta: 'cfg', detalle: JSON.stringify({ c: { importe: Math.round(imp * 100) / 100, desde: v.desde, exentos }, ...f }) });
+        toast('Cuotas configuradas');
+      } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
+      renderPanel(); render();
+    });
+  }
+  async function marcarCuota(mes, nombre) {
+    const pag = cuotaPagada(mes, nombre);
+    if (!confirm(pag ? `¿Quitar el pago de ${nombre} de ${nombreMes(mes)}? Se borrará también de la caja.` : `¿Confirmar que ${nombre} ha pagado ${nombreMes(mes)} (${euros(S.cuotaCfg.importe)})? Se sumará a la caja.`)) return;
+    try {
+      const f = await firmaMaestra(); store.set('sesion', { nombre: ADMIN(), v: f.av });
+      const m = { fecha: isoDay(new Date()), concepto: `Cuota de ${nombreMes(mes)} · ${apodoDe(nombre)}`, quien: nombre, importe: S.cuotaCfg.importe, cuota: { mes, quien: nombre } };
+      await enviarRespuesta({ tipo: 'caja', ensayo: `q:${mes}:${nombre}`, respuesta: pag ? 'del' : 'add', detalle: JSON.stringify({ m, ...f }) });
+      toast(pag ? 'Pago quitado' : 'Pago confirmado 💶');
+    } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
+    renderPanel(); render();
+  }
+
   /* ---------- Galería ---------- */
   function seccionGaleria() {
     const ico = (t) => t.startsWith('vid') ? 'play' : t.startsWith('alb') ? 'doc' : 'music';
@@ -1327,6 +1592,7 @@
     const conEquipo = ms.filter(m => (S.equipo || {})[m.nombre]).length;
     const tile = (id, titulo, sub, icon) => `<button class="tile" data-sec="${id}"><span class="ico">${window.ARTE ? ARTE.ico(id) : icon}</span><b>${titulo}</b><small>${esc(sub)}</small></button>`;
     return `<header class="top"><h1 class="h-title">Banda</h1></header>
+      ${avisoCuota()}
       ${S.avisos.length ? `<div class="section-label"><span>Tablón</span>${S.avisos.length > 2 ? '<small><button class="lnk" data-sec="avisos">Ver todo</button></small>' : ''}</div>${S.avisos.slice(0, 2).map(tarjetaAviso).join('')}` : ''}
       <div class="section-label"><span>Organización</span></div>
       <div class="tiles">
@@ -1344,6 +1610,10 @@
         ${idDrive() ? tile('drive', 'Drive', 'Carpeta de la banda', '📁') : ''}
         ${tile('ficha', 'Ficha pública', 'Para salas y redes', '🪪')}
         ${tile('avisos', 'Tablón', `${S.avisos.length} avisos`, '📌')}
+        ${tile('cuotas', 'Cuotas', S.cuotaCfg ? (S.perfil.nombre && cuotasPendientes(S.perfil.nombre).length ? '⚠️ Te falta pagar' : 'Al día') : 'Sin configurar', '💶')}
+        ${tile('prestamos', 'Préstamos', `${S.prestamos.filter(p => p.estado !== 'devuelto').length} cosas prestadas`, '🔁')}
+        ${tile('redes', 'Redes', `${S.posts.filter(p => p.estado !== 'hecho').length} por publicar`, '📣')}
+        ${tile('contactos', 'Contactos', `${S.contactos.length} contactos`, '📇')}
         ${tile('historial', 'Historial', 'Quién ha cambiado qué', '🕓')}
         ${esAdmin() ? tile('maestro', 'Control maestro', 'Contraseñas y anular cambios', '🛡️') : ''}
       </div>
@@ -1357,7 +1627,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -2262,14 +2532,19 @@
         .map(({ m, l }) => `<div class="att"><span class="att-p">${avatar(m.nombre)}<span><b>${esc(m.apodo || m.nombre)}</b><small class="mini-med">${l.filter(x => x.ok).map(x => window.ARTE ? ARTE.medalla(x.k, true, x.oro, true) : x.i).join(window.ARTE ? '' : ' ') || 'Ninguno aún'}</small></span></span><b>${l.filter(x => x.ok).length}</b></div>`).join('')}</div>`;
   }
   function comprobarLogrosNuevos() {
-    if (!S.perfil.nombre) return;
+    // Solo con los datos completos de la hoja (no con la copia guardada ni los de ejemplo)
+    if (!S.perfil.nombre || S.origen !== 'sheets' || quienBloqueado()) return;
     const todos = logrosDe(S.perfil.nombre);
     const ahora = todos.filter(l => l.ok).map(l => l.t);
-    const antes = store.get('logros', null);
-    store.set('logros', ahora);
-    if (!antes) return;
-    const nuevos = ahora.filter(t => !antes.includes(t));
-    if (nuevos.length) setTimeout(() => { const l = todos.find(x => x.t === nuevos[0]); if (window.ARTE && l) ARTE.celebrar(l); else toast('🏅 ¡Logro conseguido: ' + nuevos[0] + '!'); }, 800);
+    // Lista de logros ya enseñados a esta persona en este móvil: solo crece, nunca se borra,
+    // así un logro que desaparece un momento (datos a medio cargar, racha…) no se repite.
+    const k = 'logrosVistos:' + S.perfil.nombre;
+    const vistos = store.get(k, null);
+    if (!vistos) { store.set(k, ahora); return; }        // primera vez: no celebra lo que ya tenía
+    const nuevos = ahora.filter(t => !vistos.includes(t));
+    if (!nuevos.length) return;
+    store.set(k, [...vistos, ...nuevos]);
+    setTimeout(() => { const l = todos.find(x => x.t === nuevos[0]); if (window.ARTE && l) ARTE.celebrar(l); else toast('🏅 ¡Logro conseguido: ' + nuevos[0] + '!'); }, 800);
   }
 
   /* ---------------- Edición del calendario ---------------- */
@@ -2413,7 +2688,7 @@
     hayFondo: !!store.get('fondo', null),
     pin: store.get('pin', ''),                // PIN de edición (solo en el móvil de quien edita)
     raw: null, guardando: false, confirmarBorrar: false,
-    avisos: [], caja: [], galeria: [], ficha: {}, propuestas: [], progreso: {}, votos: {},
+    avisos: [], caja: [], galeria: [], ficha: {}, propuestas: [], progreso: {}, votos: {}, posts: [], contactos: [], prestamos: [], cuotaAviso: {},
     origen: 'ejemplo', actualizado: null, cargando: false
   };
   const guardarPerfil = () => store.set('perfil', S.perfil);
@@ -2547,6 +2822,8 @@
     const origen = { sheets: 'Google Sheets', cache: 'Copia guardada (sin conexión)', ejemplo: 'Datos de ejemplo' }[S.origen];
     return `
       <header class="top"><h1 class="h-title">${S.perfil.nombre ? 'Hola, ' + esc(apodoDe(S.perfil.nombre)) : 'Tu perfil'}</h1></header>
+      ${avisoCuota()}
+      ${(() => { const yo = S.perfil.nombre; const mio = (S.prestamos || []).filter(p => p.estado !== 'devuelto' && p.a === yo); return yo && mio.length ? `<button class="aviso aviso-cuota" data-sec="prestamos">🔁 Tienes cosas de otros: ${mio.map(p => esc(p.que) + ' (' + esc(apodoDe(p.de)) + ')').join(', ')}. No te olvides de devolverlas.</button>` : ''; })()}
       <div class="section-label"><span>¿Quién eres?</span></div>
       <div class="members">${miembros}</div>
       ${bloqueFotoPerfil()}
@@ -2948,6 +3225,15 @@
     if (d.anular) { anularFila(d.anular, !!d.rest); return; }
     if (d.quitarclave) { quitarClave(d.quitarclave); return; }
     if (d.caja) { if (esAdmin()) editorCaja(d.caja); return; }
+    if (d.post) { editorPost(d.post); return; }
+    if (d.postEstado) { const p = S.posts.find(x => x.id === d.postEstado); if (p) enviarCol('post', p.id, p.estado === 'hecho' ? 'pendiente' : 'hecho', null, p.estado === 'hecho' ? 'Marcada como pendiente' : '¡Publicado! ✓'); return; }
+    if (d.copiar) { copiar(d.copiar); return; }
+    if (d.planRedes) { añadirPlanRedes(d.planRedes); return; }
+    if (d.contacto) { editorContacto(d.contacto); return; }
+    if (d.prestamo) { editorPrestamo(); return; }
+    if (d.prestDev) { const p = S.prestamos.find(x => x.id === d.prestDev); if (p) enviarCol('prestamo', p.id, p.estado === 'devuelto' ? 'activo' : 'devuelto', null, p.estado === 'devuelto' ? 'Vuelve a estar prestado' : 'Marcado como devuelto ✓'); return; }
+    if (d.cuota) { const [m, n] = d.cuota.split('|'); marcarCuota(m, n); return; }
+    if (d.cuotaYo) { const ya = cuotaDice(d.cuotaYo, S.perfil.nombre); enviarCol('cuota', d.cuotaYo, ya ? 'no' : 'si', null, ya ? 'Aviso quitado' : `Avisado: ${ADMIN()} lo confirmará`); return; }
     if (d.prog) {
       const c = S.detalle && cancion(S.detalle.id);
       if (!c || S.guardando) return;
@@ -3021,6 +3307,7 @@
       case 'cand-volver': S.candado = null; render(); break;
       case 'cand-otro': S.candado = null; S.perfil.nombre = ''; S.perfil.inst = ''; guardarPerfil(); store.set('sesion', {}); render(); break;
       case 'cambiar-clave': cambiarMiClave(); break;
+      case 'cuota-cfg': configCuotas(); break;
       case 'hist-mas': S.histMax = (S.histMax || 80) + 100; renderPanel(true); break;
       case 'reenviar': reenviarPendientes(true).finally(() => render()); break;
       case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
