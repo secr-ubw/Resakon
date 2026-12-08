@@ -1954,16 +1954,28 @@
   /* ---------- Aviso de versión nueva (solo en la APK) ---------- */
   const REPO = CFG.repo || 'secr-ubw/Resakon';
   const urlDescarga = () => `https://github.com/${REPO}/releases/latest/download/Resakon.apk`;
-  async function comprobarVersion() {
+  let ultimaComprobacion = 0;
+  async function comprobarVersion(forzar) {
     if (!isNative) return;
+    if (!forzar && Date.now() - ultimaComprobacion < 10 * 60000) return;     // como mucho cada 10 min
+    ultimaComprobacion = Date.now();
     try {
       const mia = await fetch('version.json', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
       if (!mia || !mia.build) return;
       S.miBuild = mia.build;
-      const ult = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' }).then(r => r.json());
-      const n = parseInt(String(ult.tag_name || '').replace(/\D/g, ''), 10);
-      if (n && n > mia.build) { S.versionNueva = n; render(); }
-    } catch { /* sin conexión: ya avisará otro día */ }
+      let n = 0;
+      // 1) Archivo version.json adjunto a la última versión (no tiene límite de consultas)
+      try {
+        const v = await fetch(`https://github.com/${REPO}/releases/latest/download/version.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
+        n = parseInt(v && v.build, 10) || 0;
+      } catch { /* sigue con la API */ }
+      // 2) API de GitHub (limitada a 60 consultas por hora)
+      if (!n) {
+        const ult = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+        n = parseInt(String(ult.tag_name || '').replace(/\D/g, ''), 10) || 0;
+      }
+      if (n && n > mia.build && S.versionNueva !== n) { S.versionNueva = n; render(); }
+    } catch { /* sin conexión: ya avisará otra vez */ }
   }
   const bannerVersion = () => S.versionNueva ? `<button class="aviso fijado" data-url="${esc(urlDescarga())}">⬇️ Hay una versión nueva de la app (1.${S.versionNueva}). Toca para descargarla e instálala encima.</button>` : '';
 
@@ -3298,7 +3310,7 @@
       return;
     }
     switch (d.act) {
-      case 'refresh': if (!S.cargando) cargar(true); break;
+      case 'refresh': if (!S.cargando) cargar(true); comprobarVersion(true); break;
       case 'close': cerrarDetalle(); break;
       case 'mes-1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() - 1, 1); S.diaSel = null; render(); break;
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
@@ -3554,7 +3566,7 @@
       else App.exitApp();
     });
     // Al volver a la app, refresca los datos
-    App.addListener('appStateChange', ({ isActive }) => { if (isActive && urlsOK()) cargar(false); });
+    App.addListener('appStateChange', ({ isActive }) => { if (isActive) { if (urlsOK()) cargar(false); comprobarVersion(); } });
   }
   document.addEventListener('submit', (e) => {
     const f = e.target.closest && e.target.closest('.cand-form');
