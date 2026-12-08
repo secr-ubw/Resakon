@@ -1590,39 +1590,74 @@
     const saldo = S.caja.reduce((t, c) => t + c.importe, 0);
     const abiertas = S.propuestas.filter(p => !p.cerrada).length;
     const conEquipo = ms.filter(m => (S.equipo || {})[m.nombre]).length;
-    const tile = (id, titulo, sub, icon) => `<button class="tile" data-sec="${id}"><span class="ico">${window.ARTE ? ARTE.ico(id) : icon}</span><b>${titulo}</b><small>${esc(sub)}</small></button>`;
+    const yo = S.perfil.nombre;
+    const nAbiertasFechas = encuestas().filter(e => !e.cerrada).length;
+    const minSemana = (S.practica || []).filter(p => p.t >= inicioSemana()).reduce((t, p) => t + p.min, 0);
+    const prestados = S.prestamos.filter(p => p.estado !== 'devuelto').length;
+    const porPublicar = S.posts.filter(p => p.estado !== 'hecho').length;
+    // Todos los apartados: id → [título, subtítulo]
+    const A = {
+      progreso: ['Me la sé', `${prog}% del setlist dominado`],
+      practica: ['Práctica', minSemana ? `${minSemana} min esta semana` : 'Nadie esta semana'],
+      ensayadas: ['Ensayadas', 'Qué canciones se olvidan'],
+      estadisticas: ['Asistencia', 'Quién viene más'],
+      fechas: ['Fechas', nAbiertasFechas ? `${nAbiertasFechas} votación${nAbiertasFechas > 1 ? 'es' : ''} abierta${nAbiertasFechas > 1 ? 's' : ''}` : 'Votar días de ensayo'],
+      afinador: ['Afinador', 'Guitarra y bajo'],
+      metronomo: ['Metrónomo', 'Con tap tempo'],
+      grabadora: ['Grabadora', grabando() ? 'Grabando…' : 'Graba el ensayo'],
+      caja: ['Caja', euros(saldo)],
+      cuotas: ['Cuotas', S.cuotaCfg ? (yo && cuotasPendientes(yo).length ? '⚠️ Te falta pagar' : 'Al día') : 'Sin configurar'],
+      equipo: ['Equipo', `${conEquipo}/${ms.length} lo han puesto`],
+      prestamos: ['Préstamos', prestados ? `${prestados} cosa${prestados > 1 ? 's' : ''} prestada${prestados > 1 ? 's' : ''}` : 'Todo en su sitio'],
+      salas: ['Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`],
+      redes: ['Redes', porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente'],
+      ficha: ['Ficha pública', 'Para salas y redes'],
+      contactos: ['Contactos', `${S.contactos.length} contacto${S.contactos.length === 1 ? '' : 's'}`],
+      avisos: ['Tablón', `${S.avisos.length} aviso${S.avisos.length === 1 ? '' : 's'}`],
+      votos: ['Votaciones', abiertas ? `${abiertas} abierta${abiertas > 1 ? 's' : ''}` : 'Ninguna abierta'],
+      galeria: ['Galería', `${S.galeria.length} enlaces`],
+      drive: ['Drive', 'Carpeta de la banda'],
+      logros: ['Logros', yo ? `${logrosDe(yo).filter(l => l.ok).length} conseguidos` : 'Medallas'],
+      historial: ['Historial', 'Quién ha cambiado qué'],
+      maestro: ['Control maestro', 'Contraseñas y anular cambios']
+    };
+    if (!idDrive()) delete A.drive;
+    if (!esAdmin()) delete A.maestro;
+    const GRUPOS = [
+      ['musica', 'Ensayar', 'Repertorio, práctica y asistencia', ['progreso', 'practica', 'ensayadas', 'estadisticas', 'fechas']],
+      ['herr', 'Herramientas', 'Afinador, metrónomo y grabadora', ['afinador', 'metronomo', 'grabadora']],
+      ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
+      ['bolos', 'Conciertos y difusión', 'Salas, redes, ficha y contactos', ['salas', 'redes', 'ficha', 'contactos']],
+      ['comun', 'Comunicación', 'Tablón, votaciones, fotos y Drive', ['avisos', 'votos', 'galeria', 'drive']],
+      ['tu', 'Logros y control', 'Medallas e historial de cambios', ['logros', 'historial', 'maestro']]
+    ];
+    const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
+    // Lo que necesita tu atención ahora
+    const ahora = [];
+    if (yo && S.cuotaCfg && cuotasPendientes(yo).length) ahora.push(['cuotas', '💶 Cuota pendiente']);
+    if (nAbiertasFechas) ahora.push(['fechas', `🗓️ Votar fechas (${nAbiertasFechas})`]);
+    if (abiertas) ahora.push(['votos', `🗳️ ${abiertas} votación${abiertas > 1 ? 'es' : ''}`]);
+    const misPosts = S.posts.filter(p => p.estado !== 'hecho' && p.quien === yo).length;
+    if (misPosts) ahora.push(['redes', `📣 Te toca publicar (${misPosts})`]);
+    const tengo = S.prestamos.filter(p => p.estado !== 'devuelto' && p.a === yo).length;
+    if (tengo) ahora.push(['prestamos', `🔁 Tienes ${tengo} cosa${tengo > 1 ? 's' : ''} de otros`]);
+    if (yo && !(S.equipo || {})[yo]) ahora.push(['equipo', '🎛️ Pon tu equipo']);
+    // Accesos rápidos: los 4 que más usas
+    const uso = store.get('usoSec', {});
+    const rapidos = Object.keys(A).sort((a, b) => (uso[b] || 0) - (uso[a] || 0) || ['progreso', 'afinador', 'caja', 'equipo'].indexOf(b) - ['progreso', 'afinador', 'caja', 'equipo'].indexOf(a)).slice(0, 4);
+    const abiertos = store.get('gruposBanda', []);
     return `<header class="top"><h1 class="h-title">Banda</h1></header>
       ${avisoCuota()}
       ${S.avisos.length ? `<div class="section-label"><span>Tablón</span>${S.avisos.length > 2 ? '<small><button class="lnk" data-sec="avisos">Ver todo</button></small>' : ''}</div>${S.avisos.slice(0, 2).map(tarjetaAviso).join('')}` : ''}
-      <div class="section-label"><span>Organización</span></div>
-      <div class="tiles">
-        ${tile('equipo', 'Equipo', `${conEquipo}/${ms.length} lo han puesto`, '🎛️')}
-        ${tile('progreso', 'Me la sé', `${prog}% del setlist dominado`, '✅')}
-        ${tile('votos', 'Votaciones', abiertas ? `${abiertas} abiertas` : 'Ninguna abierta', '🗳️')}
-        ${tile('caja', 'Caja', euros(saldo), '💶')}
-        ${tile('fechas', 'Fechas', (() => { const n = encuestas().filter(e => !e.cerrada).length; return n ? `${n} votación${n > 1 ? 'es' : ''} abierta${n > 1 ? 's' : ''}` : 'Votar días de ensayo'; })(), '🗓️')}
-        ${tile('salas', 'Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`, '🏟️')}
-        ${tile('practica', 'Práctica', (() => { const m = (S.practica || []).filter(p => p.t >= inicioSemana()).reduce((t, p) => t + p.min, 0); return m ? `${m} min esta semana` : 'Nadie esta semana'; })(), '💪')}
-        ${tile('estadisticas', 'Asistencia', 'Quién viene más', '📊')}
-        ${tile('ensayadas', 'Ensayadas', 'Qué canciones se olvidan', '🔁')}
-        ${tile('logros', 'Logros', S.perfil.nombre ? `${logrosDe(S.perfil.nombre).filter(l => l.ok).length} conseguidos` : 'Medallas', '🏅')}
-        ${tile('galeria', 'Galería', `${S.galeria.length} enlaces`, '📸')}
-        ${idDrive() ? tile('drive', 'Drive', 'Carpeta de la banda', '📁') : ''}
-        ${tile('ficha', 'Ficha pública', 'Para salas y redes', '🪪')}
-        ${tile('avisos', 'Tablón', `${S.avisos.length} avisos`, '📌')}
-        ${tile('cuotas', 'Cuotas', S.cuotaCfg ? (S.perfil.nombre && cuotasPendientes(S.perfil.nombre).length ? '⚠️ Te falta pagar' : 'Al día') : 'Sin configurar', '💶')}
-        ${tile('prestamos', 'Préstamos', `${S.prestamos.filter(p => p.estado !== 'devuelto').length} cosas prestadas`, '🔁')}
-        ${tile('redes', 'Redes', `${S.posts.filter(p => p.estado !== 'hecho').length} por publicar`, '📣')}
-        ${tile('contactos', 'Contactos', `${S.contactos.length} contactos`, '📇')}
-        ${tile('historial', 'Historial', 'Quién ha cambiado qué', '🕓')}
-        ${esAdmin() ? tile('maestro', 'Control maestro', 'Contraseñas y anular cambios', '🛡️') : ''}
-      </div>
-      <div class="section-label"><span>Herramientas</span></div>
-      <div class="tiles">
-        ${tile('afinador', 'Afinador', 'Guitarra y bajo', '🎸')}
-        ${tile('grabadora', 'Grabadora', grabando() ? 'Grabando…' : 'Graba el ensayo', '🎙️')}
-        ${tile('metronomo', 'Metrónomo', 'Con tap tempo', '⏱️')}
-      </div>`;
+      ${ahora.length ? `<div class="section-label"><span>Pendiente para ti</span></div><div class="ahora">${ahora.map(([id, t]) => `<button class="chip-ahora" data-sec="${id}">${esc(t)}</button>`).join('')}</div>` : ''}
+      <div class="section-label"><span>Lo que más usas</span></div>
+      <div class="rapidos">${rapidos.map(id => `<button class="rapido" data-sec="${id}">${ico(id)}<b>${esc(A[id][0])}</b></button>`).join('')}</div>
+      <div class="section-label"><span>Todo</span></div>
+      <div class="grupos">${GRUPOS.map(([g, titulo, sub, ids]) => { const vis = ids.filter(id => A[id]); if (!vis.length) return '';
+        return `<details class="grupo" data-grupo="${g}" ${abiertos.includes(g) ? 'open' : ''}>
+          <summary><span class="g-ico g-${g}">${ico(vis[0])}</span><span class="g-t"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span><span class="g-n">${vis.length}</span><span class="g-chev">›</span></summary>
+          <div class="g-lista">${vis.map(id => `<button class="g-item" data-sec="${id}">${ico(id)}<span class="g-it"><b>${esc(A[id][0])}</b><small>${esc(A[id][1])}</small></span><span class="g-chev2">›</span></button>`).join('')}</div>
+        </details>`; }).join('')}</div>`;
   }
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
@@ -2698,6 +2733,7 @@
     tema: store.get('tema', 'auto'),          // 'claro' | 'noche' | 'auto'
     velo: store.get('velo', 0.75),            // cuánto se tapa el fondo (0 = foto entera, 1 = nada)
     hayFondo: !!store.get('fondo', null),
+    color: store.get('color', 'resakon'),
     pin: store.get('pin', ''),                // PIN de edición (solo en el móvil de quien edita)
     raw: null, guardando: false, confirmarBorrar: false,
     avisos: [], caja: [], galeria: [], ficha: {}, propuestas: [], progreso: {}, votos: {}, posts: [], contactos: [], prestamos: [], cuotaAviso: {},
@@ -2852,6 +2888,10 @@
         ${[['claro', 'Modo claro'], ['noche', 'Modo noche'], ['auto', 'Automático']].map(([k, l]) => `<button class="${S.tema === k ? 'on' : ''}" data-tema="${k}">${l}</button>`).join('')}
       </div>
       <p class="hint">«Automático» sigue el modo claro u oscuro de tu móvil.</p>
+      <div class="section-label"><span>Color de fondo</span></div>
+      <div class="colores">${Object.entries(COLORES).map(([k, p]) => `<button class="color-op ${(S.color || 'resakon') === k ? 'on' : ''}" data-color="${k}" aria-label="${esc(p.n)}">
+        <span class="muestra"><i style="background:${p.c[0]}"></i><i style="background:${p.c[2]}"></i><i style="background:${p.o[1]}"></i></span><small>${esc(p.n)}</small></button>`).join('')}</div>
+      <p class="hint">Colores suaves para que no canse la vista. Cada uno tiene su versión clara y de noche. Si tienes una foto de fondo, la foto manda.</p>
       <div class="section-label"><span>Fondo de pantalla</span></div>
       ${S.hayFondo ? `
         <div class="fondo-prev" style="background-image:url('${store.get('fondo', '')}');--velo:${S.velo}"><span>Tu fondo</span></div>
@@ -2993,12 +3033,32 @@
 
   /* ---------------- Tema y fondo ---------------- */
   const mqOscuro = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  /* Colores de fondo suaves: [fondo, tarjetas, relleno, bordes] en claro y en noche */
+  const COLORES = {
+    resakon: { n: 'Resakon', c: ['#ffffff', '#f3f6ff', '#e4eaff', '#d9e1f7'], o: ['#070a1a', '#10152b', '#1b2244', '#262e55'] },
+    cielo: { n: 'Cielo', c: ['#f2f7ff', '#e6efff', '#d5e3ff', '#c9d9f5'], o: ['#0a1428', '#12203d', '#1c2f57', '#28406f'] },
+    menta: { n: 'Menta', c: ['#f1faf6', '#e3f4ec', '#cdeadc', '#c2e3d3'], o: ['#0a1a17', '#112620', '#1b382f', '#26483d'] },
+    arena: { n: 'Arena', c: ['#fbf7f0', '#f4ecdf', '#e9dcc6', '#e3d5bd'], o: ['#17130d', '#221c14', '#322a1e', '#433829'] },
+    lavanda: { n: 'Lavanda', c: ['#f7f4ff', '#eee8ff', '#ddd3fb', '#d6cdf3'], o: ['#120f22', '#1b1733', '#29234a', '#372f5e'] },
+    melocoton: { n: 'Melocotón', c: ['#fff6f2', '#ffeae1', '#fbd8c9', '#f4d0c0'], o: ['#1c110e', '#291914', '#3a251d', '#4d3127'] },
+    grafito: { n: 'Grafito', c: ['#f5f6f8', '#eceef2', '#dde1e8', '#d6dae3'], o: ['#0f1114', '#181b20', '#23272e', '#30353e'] }
+  };
+  const alfa = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
   function aplicarTema() {
     const oscuro = S.tema === 'noche' || (S.tema === 'auto' && mqOscuro && mqOscuro.matches);
-    document.documentElement.dataset.theme = oscuro ? 'dark' : 'light';
-    const m = document.getElementById('meta-theme'); if (m) m.content = oscuro ? '#070a1a' : '#ffffff';
+    const root = document.documentElement;
+    root.dataset.theme = oscuro ? 'dark' : 'light';
+    const pal = COLORES[S.color] || COLORES.resakon;
+    const [bg, bg2, bg3, line] = oscuro ? pal.o : pal.c;
+    if (S.color && S.color !== 'resakon') {
+      root.style.setProperty('--bg', bg); root.style.setProperty('--bg-2', bg2); root.style.setProperty('--bg-3', bg3);
+      root.style.setProperty('--line', line); root.style.setProperty('--tabs-bg', alfa(bg, oscuro ? .92 : .94));
+      root.style.setProperty('--il-b', oscuro ? bg3 : bg2);
+    } else ['--bg', '--bg-2', '--bg-3', '--line', '--tabs-bg', '--il-b'].forEach(v => root.style.removeProperty(v));
+    root.dataset.color = S.color || 'resakon';
+    const m = document.getElementById('meta-theme'); if (m) m.content = bg;
     const SB = plugin('StatusBar');
-    if (SB) { try { SB.setStyle({ style: oscuro ? 'DARK' : 'LIGHT' }); SB.setBackgroundColor && SB.setBackgroundColor({ color: oscuro ? '#070a1a' : '#ffffff' }); } catch { /* opcional */ } }
+    if (SB) { try { SB.setStyle({ style: oscuro ? 'DARK' : 'LIGHT' }); SB.setBackgroundColor && SB.setBackgroundColor({ color: bg }); } catch { /* opcional */ } }
   }
   if (mqOscuro) {
     const f = () => { if (S.tema === 'auto') aplicarTema(); };
@@ -3173,6 +3233,7 @@
     if (S.detalle) S.pila.push(S.detalle);
     S.detalle = (id && typeof id === 'object') ? { tipo, ...id } : { tipo, id };
     if (tipo === 'cancion') S.instDetalle = null;
+    if (tipo === 'seccion' && typeof id === 'string') { const u = store.get('usoSec', {}); u[id] = (u[id] || 0) + 1; store.set('usoSec', u); }
     renderPanel();
   }
   function cerrarDetalle() {
@@ -3294,6 +3355,7 @@
     if (d.dinst) { S.instDetalle = d.dinst; renderPanel(); return; }
     if (d.inst) { S.perfil.inst = d.inst; guardarPerfil(); render(); return; }
     if (d.tema) { S.tema = d.tema; store.set('tema', S.tema); aplicarTema(); render(); return; }
+    if (d.color) { S.color = d.color; store.set('color', S.color); aplicarTema(); render(); toast('Color: ' + COLORES[d.color].n); return; }
     if (d.member) {
       const mb = (CFG.miembros || []).find(x => x.nombre === d.member);
       if (mb && respuestasOK() && S.origen !== 'ejemplo') {
@@ -3574,6 +3636,11 @@
     e.preventDefault();
     if (!S.guardando) enviarCandado(f);
   });
+  document.addEventListener('toggle', (e) => {
+    const g = e.target && e.target.dataset && e.target.dataset.grupo; if (!g) return;
+    const l = new Set(store.get('gruposBanda', []));
+    e.target.open ? l.add(g) : l.delete(g); store.set('gruposBanda', [...l]);
+  }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.detalle) cerrarDetalle(); });
 
   /* ---------------- Arranque ---------------- */
