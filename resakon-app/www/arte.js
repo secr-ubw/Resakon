@@ -40,7 +40,11 @@
     entrada: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="1.5 2"/>',
     camara: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>'
   };
-  const ico = (n) => `<svg class="ico-l" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ICO.logros}</svg>`;
+  const EMOJI = { equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', pistas: '🎚️' };
+  // sinEmoji: para las muestras del selector, que siempre dibujan el icono de línea
+  const ico = (n, sinEmoji) => (!sinEmoji && document.documentElement.dataset.iconos === 'emoji')
+    ? `<span class="ico-e" aria-hidden="true">${EMOJI[n] || '🎵'}</span>`
+    : `<svg class="ico-l" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ICO.logros}</svg>`;
 
   /* ---------- Ilustraciones (160×120) ---------- */
   const BLOB = '<path class="b" d="M84 8c34 2 64 22 62 54s-30 52-66 50S12 92 14 60 46 6 84 8z"/>';

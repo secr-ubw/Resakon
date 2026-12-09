@@ -886,7 +886,10 @@
 
   /* ---------- Fotos de perfil ---------- */
   const COLORES_AV = ['#1f4fff', '#0f9d58', '#f29900', '#d93025', '#8e24aa', '#00897b', '#5d4037'];
-  const ICONOS_AV = ['🎸', '🎤', '🥁', '🎹', '🎵', '🤘', '🔥', '⚡', '🦝', '🎧', '🐺', '🦊', '💀', '🌙', '⭐', '🍺'];
+  const ICONOS_AV = ['🎸', '🎤', '🥁', '🎹', '🎵', '🤘', '🔥', '⚡', '🦝', '🎧', '🐺', '🦊', '💀', '🌙', '⭐', '🍺',
+    '🎷', '🎺', '🎻', '🪕', '🪘', '🎼', '🎶', '📻', '🦅', '🐉', '🦁', '🐯', '🐸', '🐙', '🦄', '🐼',
+    '👽', '🤖', '👻', '🎃', '😎', '🥷', '🧛', '🧙', '🌵', '🌊', '🌈', '☄️', '🌋', '❄️', '🌹', '🍄',
+    '🍕', '🍩', '🌮', '☕', '🕶️', '👑', '💎', '🧨', '🎲', '🛹', '🏍️', '🚀', '🎯', '🏆', '🖤', '💙'];
   const COLORES_MIEMBRO = ['#1f4fff', '#00a8ff', '#0f9d58', '#7cb342', '#f29900', '#ff6a3d', '#d93025', '#e91e8c', '#8e24aa', '#5e35b1', '#00897b', '#5d4037'];
   function colorMiembro(nombre) {
     const c = (S.coloresMiembro || {})[nombre];
@@ -3266,6 +3269,10 @@
     hayFondo: !!store.get('fondo', null),
     color: store.get('color', 'resakon'),
     tamLetra: store.get('tamLetra', 'normal'),
+    letraTipo: store.get('letraTipo', 'resakon'),
+    patron: store.get('patron', 'ninguno'),
+    estiloIco: store.get('estiloIco', 'degradado'),
+    estilo: store.get('estilo', 'normal'),
     vibrar: store.get('vibrar', true),
     sonidos: store.get('sonidos', true),
     decoracion: store.get('decoracion', true),
@@ -3513,6 +3520,16 @@
       ${S.perfil.nombre ? `<div class="section-label"><span>Tu color en la banda</span></div>
       <div class="colores-m">${COLORES_MIEMBRO.map(c => `<button class="cm ${colorMiembro(S.perfil.nombre) === c ? 'on' : ''}" style="background:${c}" data-colorm="${c}" aria-label="Color ${c}"></button>`).join('')}</div>
       <p class="hint">Sale en tu avatar, en el historial y en las estadísticas. Lo ve toda la banda.</p>` : ''}
+      <div class="section-label"><span>Estilo completo</span></div>
+      <div class="estilos">${Object.entries(ESTILOS).map(([k, e]) => `<button class="estilo-op ${(S.estilo || 'normal') === k ? 'on' : ''}" data-estilo="${k}"><span class="es-m es-${k}">${e.e}</span><small>${esc(e.n)}</small></button>`).join('')}</div>
+      <p class="hint">Cambia todo de golpe: letra, fondo, iconos, colores y la forma de las tarjetas. Luego puedes retocar cada cosa por separado aquí debajo.</p>
+      <div class="section-label"><span>Tipo de letra</span></div>
+      <div class="letras">${Object.entries(LETRAS).map(([k, l]) => `<button class="letra-op ${(S.letraTipo || 'resakon') === k ? 'on' : ''}" data-letratipo="${k}"><b class="lt-${k}" style="font-family:${esc(l.d)}">Aa</b><small>${esc(l.n)}</small></button>`).join('')}</div>
+      <p class="hint">Cambia los títulos y el texto. Según el móvil, alguna puede verse un poco distinta.</p>
+      <div class="section-label"><span>Fondo con dibujo</span></div>
+      <div class="patrones">${Object.entries(PATRONES).map(([k, n]) => `<button class="patron-op ${(S.patron || 'ninguno') === k ? 'on' : ''}" data-patron="${k}"><span class="pt-m pt-${k}"></span><small>${esc(n)}</small></button>`).join('')}</div>
+      <div class="section-label"><span>Estilo de iconos</span></div>
+      <div class="estilos-ico">${Object.entries(ESTILOS_ICO).map(([k, n]) => `<button class="eico-op ${(S.estiloIco || 'degradado') === k ? 'on' : ''}" data-estiloico="${k}"><span class="eico-m" data-iconos-m="${k}">${k === 'emoji' ? '<span class="ico">🎸</span>' : `<span class="ico">${window.ARTE ? ARTE.ico('equipo', true) : ''}</span>`}</span><small>${esc(n)}</small></button>`).join('')}</div>
       <div class="section-label"><span>Tamaño de letra</span></div>
       <div class="seg">${[['peq', 'Pequeña'], ['normal', 'Normal'], ['grande', 'Grande']].map(([k, l]) => `<button class="${(S.tamLetra || 'normal') === k ? 'on' : ''}" data-tamletra="${k}">${l}</button>`).join('')}</div>
       <div class="section-label"><span>Detalles</span></div>
@@ -3677,6 +3694,33 @@
     melocoton: { n: 'Melocotón', c: ['#fff6f2', '#ffeae1', '#fbd8c9', '#f4d0c0'], o: ['#1c110e', '#291914', '#3a251d', '#4d3127'] },
     grafito: { n: 'Grafito', c: ['#f5f6f8', '#eceef2', '#dde1e8', '#d6dae3'], o: ['#0f1114', '#181b20', '#23272e', '#30353e'] }
   };
+  const LETRAS = {
+    resakon: { n: 'Resakon', d: '"sans-serif-condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", system-ui, sans-serif', b: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+    rock: { n: 'Rock', d: '"Futura-CondensedExtraBold", "Futura Condensed ExtraBold", Impact, "sans-serif-black", "Arial Black", sans-serif', b: 'system-ui, -apple-system, Roboto, sans-serif' },
+    fina: { n: 'Fina', d: '"Avenir Next Ultra Light", "Helvetica Neue", "sans-serif-light", "Segoe UI Light", sans-serif', b: '"Avenir Next", "sans-serif-light", "Segoe UI", sans-serif' },
+    clasica: { n: 'Clásica', d: '"Didot", "Bodoni 72", Georgia, "Noto Serif", serif', b: 'Georgia, "Noto Serif", "Times New Roman", serif' },
+    maquina: { n: 'Máquina', d: '"American Typewriter", "serif-monospace", "Courier New", monospace', b: '"American Typewriter", "serif-monospace", "Courier New", monospace' },
+    mano: { n: 'A mano', d: '"Marker Felt", "Chalkboard SE", casual, "Comic Neue", "Comic Sans MS", cursive', b: '"Chalkboard SE", casual, "Comic Neue", system-ui, sans-serif' },
+    elegante: { n: 'Elegante', d: '"Snell Roundhand", cursive, "Dancing Script", "Brush Script MT"', b: '"Avenir Next", "Avenir", "Segoe UI", Roboto, sans-serif' },
+    pixel: { n: 'Píxel', d: '"serif-monospace", "Courier New", "Lucida Console", monospace', b: '"Droid Sans Mono", "SF Mono", "Roboto Mono", "Courier New", monospace' },
+    tecno: { n: 'Tecno', d: '"sans-serif-smallcaps", "Copperplate", "Avenir Next Condensed", "Eurostile", "Bahnschrift", sans-serif', b: '"Avenir Next", "Bahnschrift", Roboto, sans-serif' }
+  };
+  const PATRONES = { ninguno: 'Liso', escenario: 'Escenario', pentagrama: 'Pentagrama', puntos: 'Puntos', ondas: 'Ondas', rayas: 'Rayas', vinilo: 'Vinilo', aurora: 'Aurora', cuadros: 'Cuadros', estrellas: 'Estrellas', trama: 'Trama cómic', papel: 'Papel', sakura: 'Sakura', rejilla: 'Rejilla 80s', grunge: 'Grunge', bloques: 'Bloques', pergamino: 'Pergamino', confeti: 'Confeti' };
+  // Estilos completos: cambian letra, fondo, iconos, color y la forma de las tarjetas a la vez
+  const ESTILOS = {
+    normal: { n: 'Resakon', e: '⚡', letra: 'resakon', patron: 'ninguno', iconos: 'degradado', color: 'resakon' },
+    comic: { n: 'Cómic', e: '💥', letra: 'mano', patron: 'trama', iconos: 'pegatina', color: 'resakon', tema: 'claro' },
+    indie: { n: 'Indie', e: '🎞️', letra: 'maquina', patron: 'papel', iconos: 'contorno', color: 'arena', tema: 'claro' },
+    anime: { n: 'Anime', e: '🌸', letra: 'fina', patron: 'sakura', iconos: 'degradado', color: 'lavanda', tema: 'claro' },
+    retro: { n: 'Retro 80s', e: '🕹️', letra: 'tecno', patron: 'rejilla', iconos: 'neon', color: 'resakon', tema: 'noche' },
+    punk: { n: 'Punk', e: '🤘', letra: 'rock', patron: 'grunge', iconos: 'plano', color: 'grafito', tema: 'noche' },
+    lofi: { n: 'Lo-fi', e: '☕', letra: 'clasica', patron: 'puntos', iconos: 'contorno', color: 'melocoton', tema: 'claro' },
+    metal: { n: 'Metal', e: '💀', letra: 'elegante', patron: 'grunge', iconos: 'contorno', color: 'grafito', tema: 'noche' },
+    pixel: { n: 'Píxel', e: '🧱', letra: 'pixel', patron: 'bloques', iconos: 'plano', color: 'grafito', tema: 'noche' },
+    aventura: { n: 'Aventura', e: '🗡️', letra: 'clasica', patron: 'pergamino', iconos: 'plano', color: 'arena', tema: 'claro' },
+    juego: { n: 'Juego', e: '🎮', letra: 'rock', patron: 'confeti', iconos: 'degradado', color: 'cielo', tema: 'claro' }
+  };
+  const ESTILOS_ICO = { degradado: 'Degradado', plano: 'Plano', contorno: 'Contorno', neon: 'Neón', pegatina: 'Pegatina', emoji: 'Emoji' };
   function eventoTemporada() {
     const h = new Date(), m = h.getMonth() + 1, d = h.getDate();
     const hoy = isoDay(h);
@@ -3699,6 +3743,12 @@
       root.style.setProperty('--il-b', oscuro ? bg3 : bg2);
     } else ['--bg', '--bg-2', '--bg-3', '--line', '--tabs-bg', '--il-b'].forEach(v => root.style.removeProperty(v));
     root.dataset.color = S.color || 'resakon';
+    const L = LETRAS[S.letraTipo] || LETRAS.resakon;
+    root.style.setProperty('--display', L.d); root.style.setProperty('--body', L.b);
+    root.dataset.letra = S.letraTipo || 'resakon';
+    root.dataset.patron = S.patron || 'ninguno';
+    root.dataset.iconos = S.estiloIco || 'degradado';
+    root.dataset.estilo = S.estilo || 'normal';
     root.style.setProperty('--zoom', { peq: .9, normal: 1, grande: 1.15 }[S.tamLetra] || 1);
     root.dataset.evento = S.decoracion === false ? '' : eventoTemporada();
     const m = document.getElementById('meta-theme'); if (m) m.content = bg;
@@ -4024,6 +4074,16 @@
     if (d.inst) { S.perfil.inst = d.inst; guardarPerfil(); render(); return; }
     if (d.tema) { S.tema = d.tema; store.set('tema', S.tema); aplicarTema(); render(); return; }
     if (d.colorm) { enviarRespuesta({ tipo: 'color', respuesta: d.colorm }).then(() => toast('Tu color está guardado')).catch(e => toast('No se pudo: ' + e.message)).finally(render); render(); return; }
+    if (d.estilo && ESTILOS[d.estilo]) {
+      const e = ESTILOS[d.estilo];
+      S.estilo = d.estilo; S.letraTipo = e.letra; S.patron = e.patron; S.estiloIco = e.iconos; S.color = e.color;
+      if (e.tema) S.tema = e.tema;
+      ['estilo', 'letraTipo', 'patron', 'estiloIco', 'color', 'tema'].forEach(k => store.set(k, S[k]));
+      aplicarTema(); render(); toast('Estilo: ' + e.n + ' ' + e.e); return;
+    }
+    if (d.letratipo) { S.letraTipo = d.letratipo; store.set('letraTipo', S.letraTipo); aplicarTema(); render(); return; }
+    if (d.patron) { S.patron = d.patron; store.set('patron', S.patron); aplicarTema(); render(); return; }
+    if (d.estiloico) { S.estiloIco = d.estiloico; store.set('estiloIco', S.estiloIco); aplicarTema(); render(); toast('Iconos: ' + ESTILOS_ICO[d.estiloico]); return; }
     if (d.tamletra) { S.tamLetra = d.tamletra; store.set('tamLetra', S.tamLetra); aplicarTema(); render(); return; }
     if (d.color) { S.color = d.color; store.set('color', S.color); aplicarTema(); render(); toast('Color: ' + COLORES[d.color].n); return; }
     if (d.member) {
