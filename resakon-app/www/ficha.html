@@ -78,14 +78,118 @@
       if (m) { let y = +m[3]; if (y < 100) y += 2000; return `${y}-${pad(m[2])}-${pad(m[1])}`; } return '';
     }
 
+
+    // ---- Cambios del calendario hechos por Samuel desde la app (mismas comprobaciones de firma que la app) ----
+    const leerJSON = (s) => { try { return JSON.parse(s); } catch { return null; } };
+    const claveFila = (r) => `${r.t}|${r.nombre}|${r.tipo}`;
+    const ADMIN = () => CFG.admin || 'Samuel';
+    const sha256 = (() => {
+      const K = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+      return (str) => {
+        const m = new TextEncoder().encode(String(str));
+        const l = m.length, nb = ((l + 9 + 63) >> 6) << 6, b = new Uint8Array(nb);
+        b.set(m); b[l] = 0x80; const dv = new DataView(b.buffer);
+        dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+        const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+        const W = new Uint32Array(64);
+        for (let o = 0; o < nb; o += 64) {
+          for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4);
+          for (let i = 16; i < 64; i++) {
+            const a = W[i - 15], c = W[i - 2];
+            const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+            const s1 = ((c >>> 17) | (c << 15)) ^ ((c >>> 19) | (c << 13)) ^ (c >>> 10);
+            W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+          }
+          let [A, B, C, D, E, F, G, Hh] = H;
+          for (let i = 0; i < 64; i++) {
+            const S1 = ((E >>> 6) | (E << 26)) ^ ((E >>> 11) | (E << 21)) ^ ((E >>> 25) | (E << 7));
+            const t1 = (Hh + S1 + ((E & F) ^ (~E & G)) + K[i] + W[i]) | 0;
+            const S0 = ((A >>> 2) | (A << 30)) ^ ((A >>> 13) | (A << 19)) ^ ((A >>> 22) | (A << 10));
+            const t2 = (S0 + ((A & B) ^ (A & C) ^ (B & C))) | 0;
+            Hh = G; G = F; F = E; E = (D + t1) | 0; D = C; C = B; B = A; A = (t1 + t2) | 0;
+          }
+          H[0] += A; H[1] += B; H[2] += C; H[3] += D; H[4] += E; H[5] += F; H[6] += G; H[7] += Hh;
+        }
+        return [...H].map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+      };
+    })();
+    function procesarSeguridad(todas) {
+      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], validas = new Set();
+      const ok = (r) => validas.add(claveFila(r));
+      let cuotaCfg = null, cierreGlobal = 0;
+      const admin = ADMIN();
+      const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
+        const adm = claves[admin];
+        if (!d || !adm || !adm.v || !d.a || !d.av || sha256(d.a) !== adm.v) return false;
+        claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
+      };
+      for (const r of todas) {
+        if (!r.nombre) continue;
+        if (r.tipo === 'clave') {
+          const d = leerJSON(r.detalle); if (!d) continue;
+          const obj = r.ensayo || r.nombre, cur = claves[obj];
+          if (obj === r.nombre) {
+            if (!cur || !cur.v) { if (d.v && Number.isInteger(d.n) && (!cur || d.n === cur.n + 1)) { claves[obj] = { n: d.n, v: d.v, t: r.t }; ok(r); } }
+            else if (d.p && sha256(d.p) === cur.v && d.v && d.n === cur.n + 1) { claves[obj] = { n: d.n, v: d.v, t: r.t }; ok(r); }
+          } else if (r.nombre === admin && firmaAdmin(d)) {
+            ok(r); claves[obj] = { n: (cur ? cur.n : -1) + 1, v: '', t: r.t };      // contraseña quitada
+          }
+        } else if (r.tipo === 'cuotacfg' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (d && firmaAdmin(d)) { ok(r); cuotaCfg = d.c || null; }
+        } else if (r.tipo === 'sesiones' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (d && firmaAdmin(d)) { ok(r); cierreGlobal = Math.max(cierreGlobal, Number(d.desde) || r.t); }
+        } else if (r.tipo === 'evento' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+        } else if (r.tipo === 'caja' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaAdmin(d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
+        } else if (r.tipo === 'anular' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaAdmin(d)) {
+            ok(r);
+            if (r.respuesta === 'restaurar') { anulados.delete(r.ensayo); delete anuladoPor[r.ensayo]; }
+            else { anulados.add(r.ensayo); anuladoPor[r.ensayo] = r.t; }
+          }
+        }
+      }
+      return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)) };
+    }
+
+    function parseMarca(s) {
+      const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0)).getTime();
+      const t = Date.parse(s); return isNaN(t) ? 0 : t;
+    }
+
+    function parseHora(s) {
+      const m = String(s || '').match(/(\d{1,2})[:.h](\d{2})/i);
+      return m ? `${pad(m[1])}:${m[2]}` : '';
+    }
+
     // Cada pestaña se reconoce por sus columnas
-    let fichaRows = null, eventos = null, rider = null;
+    let fichaRows = null, eventos = null, rider = null, resp = null;
     for (const u of (CFG.hojas || [])) {
-      if (fichaRows && eventos && rider) break;
+      if (fichaRows && eventos && rider && resp) break;
       const f = await bajar(u); const k = f && f[0] ? Object.keys(f[0]) : [];
       if (k.includes('campo') && k.includes('valor')) fichaRows = f;
       else if (k.includes('canal') && k.includes('fuente')) rider = f;
       else if (k.includes('fecha') && k.includes('inicio') && k.includes('lugar')) eventos = f;
+      else if (k.includes('tipo') && k.includes('detalle') && k.includes('nombre')) resp = f;
+    }
+    if (resp && resp.length) {
+      try {
+        const filas = resp.map(r => ({ t: parseMarca(r.marca_temporal || r.timestamp || r.marca_de_tiempo), nombre: String(r.nombre || '').trim(), tipo: norm(r.tipo), ensayo: String(r.ensayo || '').trim(), respuesta: norm(r.respuesta), detalle: String(r.detalle || '') })).sort((a, b) => a.t - b.t);
+        const seg = procesarSeguridad(filas);
+        if (seg.evOps.length) {
+          const mapa = new Map();
+          (eventos || []).forEach(r => { const fe = parseFecha(r.fecha); if (fe) mapa.set(`h:${fe} ${parseHora(r.inicio || r.hora || r.hora_inicio) || ''}`.trim(), r); });
+          seg.evOps.forEach(o => { if (o.op === 'del') mapa.delete(o.id); else mapa.set(o.id, { ...(mapa.get(o.id) || {}), ...o.ev }); });
+          eventos = [...mapa.values()];
+        }
+      } catch (e) { console.warn(e); }
     }
     const ficha = {}; (fichaRows || []).forEach(r => { const k = norm(r.campo).replace(/\s+/g, '_'); if (k && r.valor) ficha[k] = r.valor.trim(); });
 

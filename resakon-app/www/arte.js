@@ -27,6 +27,9 @@
     prestamos: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
     redes: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M12 15.5s-3.5-2-3.5-4.3a1.8 1.8 0 0 1 3.5-.6 1.8 1.8 0 0 1 3.5.6c0 2.3-3.5 4.3-3.5 4.3z"/>',
     contactos: '<rect x="4" y="3" width="15" height="18" rx="3"/><circle cx="11.5" cy="10" r="2.6"/><path d="M7.5 17c.7-2 2.2-3 4-3s3.3 1 4 3M21 7v3M21 13v3"/>',
+    semana: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>',
+    wrapped: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1.5S10 8 12 8zM12 8c2-4 6-4 6-1.5S14 8 12 8z"/>',
+    pistas: '<path d="M4 6v12M8 9v6M12 4v16M16 8v8M20 11v2"/>',
     metronomo: '<path d="M9 3h6l4 18H5z"/><path d="M12 16l4.5-9M6 17h12"/>',
     // glifos de medallas
     pua: '<path d="M12 20.5c-2.5-2-7-7.3-7-11.5 0-3 3-5 7-5s7 2 7 5c0 4.2-4.5 9.5-7 11.5z"/>',
@@ -348,7 +351,7 @@
     fechas: ['calendario', 'Elegid el mejor día'], salas: ['salas', 'Sitios donde tocar'],
     practica: ['practica', 'Lo que practica cada uno'], estadisticas: ['estadisticas', 'Quién viene a los ensayos'],
     grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'],
-    historial: ['historial', 'Quién ha cambiado qué y cuándo'],
+    historial: ['historial', 'Quién ha cambiado qué y cuándo'], semana: ['calendario', 'Lo que viene y lo pendiente'], wrapped: ['logros', 'Vuestro año en números'],
     cuotas: ['caja', 'Quién está al día'], prestamos: ['prestamos', 'Quién tiene qué'],
     redes: ['redes', 'Qué se sube, cuándo y quién'], contactos: ['ficha', 'Gente útil para la banda'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
   };
