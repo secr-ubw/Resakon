@@ -749,6 +749,7 @@
       case 'cuota': return R === 'no' ? `quitó su aviso de pago de ${nombreMes(r.ensayo)}` : `avisó de que ha pagado la cuota de ${nombreMes(r.ensayo)}`;
       case 'cuotacfg': { const c = (leerJSON(r.detalle) || {}).c || {}; return `configuró las cuotas: ${euros(Number(c.importe) || 0)} al mes desde ${c.desde ? nombreMes(c.desde) : '?'}`; }
       case 'color': return 'cambió su color';
+      case 'juego': { const j = ((window.JUEGOS && JUEGOS.lista) || []).find(x => x.id === r.ensayo); return `hizo un récord de ${R} puntos en ${j ? j.n : 'un juego'} 🎮`; }
       case 'sesiones': return 'cerró la sesión de todos';
       case 'alerta': return `falló ${r.detalle} veces la contraseña de ${r.ensayo}`;
       case 'evento': { const d = (leerJSON(r.detalle) || {}).ev || {}; const que = `${d.tipo || 'ensayo'} del ${d.fecha || '?'}${d.inicio ? ' a las ' + d.inicio : ''}`.toLowerCase(); return R === 'del' ? 'borró un ensayo del calendario' : R === 'edit' ? `cambió el ${que}` : `añadió al calendario: ${que}`; }
@@ -1317,6 +1318,25 @@
     aplicarVolumenes();
   }
 
+
+
+  /* ---------- Juegos para practicar ---------- */
+  function recordsJuego(id) {
+    const mejor = {};
+    [...(S.filasHist || []), ...(S.localesHist || [])].filter(r => r.tipo === 'juego' && r.ensayo === id).forEach(r => {
+      const p = parseInt(r.respuesta, 10) || 0; if (p > (mejor[r.nombre] || 0)) mejor[r.nombre] = p;
+    });
+    return Object.entries(mejor).map(([nombre, pts]) => ({ nombre, pts })).sort((a, b) => b.pts - a.pts);
+  }
+  function seccionJuegos() {
+    const lista = (window.JUEGOS && JUEGOS.lista) || [];
+    return `<h1 class="h-title" style="margin:6px 0 4px">Juegos</h1>
+      <p class="hint" style="margin-top:0">Arcades clásicos, pero para practicar: leer notas, tocar a tiempo y entender las figuras.</p>
+      ${lista.map(j => { const rs = recordsJuego(j.id); return `<button class="jg-card" data-juego="${j.id}">
+        <span class="jg-e">${j.e}</span><span class="jg-t"><b>${esc(j.n)}</b><small>${esc(j.desc)}</small>
+        ${rs.length ? `<span class="jg-top">${rs.slice(0, 3).map((r, i) => `${['🥇', '🥈', '🥉'][i]} ${esc(apodoDe(r.nombre))} ${r.pts}`).join(' · ')}</span>` : '<span class="jg-top">Nadie ha jugado aún. ¡Estrena el récord!</span>'}</span><span class="g-chev2">›</span></button>`; }).join('')}
+      <p class="hint">Los récords se comparten con la banda. Funcionan mejor con el sonido activado.</p>`;
+  }
 
   /* ---------- Resakon Wrapped: vuestro año en números ---------- */
   function datosWrapped() {
@@ -2093,6 +2113,7 @@
       ensayadas: ['Ensayadas', 'Qué canciones se olvidan'],
       estadisticas: ['Asistencia', 'Quién viene más'],
       fechas: ['Fechas', nAbiertasFechas ? `${nAbiertasFechas} votación${nAbiertasFechas > 1 ? 'es' : ''} abierta${nAbiertasFechas > 1 ? 's' : ''}` : 'Votar días de ensayo'],
+      juegos: ['Juegos', (() => { const n = ((window.JUEGOS && JUEGOS.lista) || []).length; return `${n} arcades para practicar`; })()],
       afinador: ['Afinador', 'Guitarra y bajo'],
       metronomo: ['Metrónomo', 'Con tap tempo'],
       grabadora: ['Grabadora', grabando() ? 'Grabando…' : 'Graba el ensayo'],
@@ -2117,7 +2138,7 @@
     if (!esAdmin()) delete A.maestro;
     const GRUPOS = [
       ['musica', 'Ensayar', 'Repertorio, práctica y asistencia', ['semana', 'progreso', 'practica', 'ensayadas', 'estadisticas', 'fechas']],
-      ['herr', 'Herramientas', 'Afinador, metrónomo y grabadora', ['afinador', 'metronomo', 'grabadora']],
+      ['herr', 'Herramientas y juegos', 'Afinador, metrónomo, grabadora y juegos', ['juegos', 'afinador', 'metronomo', 'grabadora']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['bolos', 'Conciertos y difusión', 'Salas, redes, ficha y contactos', ['salas', 'redes', 'ficha', 'contactos']],
       ['comun', 'Comunicación', 'Tablón, votaciones, fotos y Drive', ['avisos', 'votos', 'galeria', 'drive']],
@@ -2156,11 +2177,11 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
-  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); if (typeof cerrarPractica === 'function') cerrarPractica(); if (typeof cerrarPlan === 'function') cerrarPlan(); if (typeof cerrarMezcla === 'function') cerrarMezcla(); }
+  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); if (typeof cerrarPractica === 'function') cerrarPractica(); if (typeof cerrarPlan === 'function') cerrarPlan(); if (typeof cerrarMezcla === 'function') cerrarMezcla(); if (window.JUEGOS) JUEGOS.parar(); }
 
   /* ================= TANDA 3: setlist, letras, práctica, grabadora, estadísticas, tareas, rider, novedades ================= */
   const esAdmin = () => !!S.perfil.nombre && S.perfil.nombre === (CFG.admin || 'Samuel');
@@ -3853,6 +3874,18 @@
     let html = '';
     if (det && det.tipo === 'cancion') { const c = cancion(det.id); if (c) html = detalleCancion(c); }
     if (det && det.tipo === 'evento') { const e = evento(det.id); if (e) html = detalleEvento(e); }
+    if (det && det.tipo === 'juego') {
+      if (p.classList.contains('open') && p.dataset.key === 'juego:' + det.id) return;
+      p.innerHTML = `<div class="panel-inner juego"><button class="back" data-act="close">‹ Volver</button><div id="juego-zona" class="jg-zona"></div></div>`;
+      p.dataset.key = 'juego:' + det.id; p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = 0;
+      const yo = S.perfil.nombre;
+      if (window.JUEGOS) JUEGOS.abrir(det.id, document.getElementById('juego-zona'), {
+        record: (recordsJuego(det.id).find(r => r.nombre === yo) || {}).pts || store.get('record:' + det.id, 0),
+        clave: S.perfil.inst === 'bajo' ? 'fa' : 'sol',
+        onFin: (pts, nuevo) => { if (nuevo && pts > 0) { store.set('record:' + det.id, pts); if (yo && respuestasOK()) enviarRespuesta({ tipo: 'juego', ensayo: det.id, respuesta: String(pts) }).catch(() => {}); } }
+      });
+      return;
+    }
     if (det && det.tipo === 'mezcla') {
       if (p.classList.contains('open') && p.dataset.key === 'mezcla:' + det.id) return;
       p.innerHTML = mezclaHTML(det.id); p.dataset.key = 'mezcla:' + det.id; p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = 0;
@@ -4000,6 +4033,7 @@
     if (d.anular) { anularFila(d.anular, !!d.rest); return; }
     if (d.quitarclave) { quitarClave(d.quitarclave); return; }
     if (d.caja) { if (esAdmin()) editorCaja(d.caja); return; }
+    if (d.juego) { abrirDetalle('juego', d.juego); return; }
     if (d.mezcla) { abrirDetalle('mezcla', d.mezcla); return; }
     if (d.pistasEd) { editorPistas(d.pistasEd); return; }
     if (d.mz) { accionMezcla(d.mz); return; }

@@ -1,7 +1,7 @@
 /* Resakon · funciona sin conexión en la web (iPhone).
    Primero intenta la red (para tener siempre lo último) y, si no hay, usa la copia guardada. */
-const CACHE = 'resakon-v1';
-const BASE = ['./', 'index.html', 'app.js', 'arte.js', 'styles.css', 'config.js', 'data/default.js', 'img/logo.png', 'img/icon-192.png', 'img/icon-512.png', 'manifest.webmanifest'];
+const CACHE = 'resakon-v2';
+const BASE = ['./', 'index.html', 'app.js', 'arte.js', 'juegos.js', 'styles.css', 'config.js', 'data/default.js', 'img/logo.png', 'img/icon-192.png', 'img/icon-512.png', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

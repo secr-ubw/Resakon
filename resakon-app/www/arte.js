@@ -29,6 +29,7 @@
     contactos: '<rect x="4" y="3" width="15" height="18" rx="3"/><circle cx="11.5" cy="10" r="2.6"/><path d="M7.5 17c.7-2 2.2-3 4-3s3.3 1 4 3M21 7v3M21 13v3"/>',
     semana: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>',
     wrapped: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1.5S10 8 12 8zM12 8c2-4 6-4 6-1.5S14 8 12 8z"/>',
+    juegos: '<rect x="2.5" y="7" width="19" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="18" cy="13.5" r="1"/>',
     pistas: '<path d="M4 6v12M8 9v6M12 4v16M16 8v8M20 11v2"/>',
     metronomo: '<path d="M9 3h6l4 18H5z"/><path d="M12 16l4.5-9M6 17h12"/>',
     // glifos de medallas
@@ -40,7 +41,7 @@
     entrada: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="1.5 2"/>',
     camara: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>'
   };
-  const EMOJI = { equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', pistas: '🎚️' };
+  const EMOJI = { equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
   // sinEmoji: para las muestras del selector, que siempre dibujan el icono de línea
   const ico = (n, sinEmoji) => (!sinEmoji && document.documentElement.dataset.iconos === 'emoji')
     ? `<span class="ico-e" aria-hidden="true">${EMOJI[n] || '🎵'}</span>`
@@ -355,7 +356,7 @@
     fechas: ['calendario', 'Elegid el mejor día'], salas: ['salas', 'Sitios donde tocar'],
     practica: ['practica', 'Lo que practica cada uno'], estadisticas: ['estadisticas', 'Quién viene a los ensayos'],
     grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'],
-    historial: ['historial', 'Quién ha cambiado qué y cuándo'], semana: ['calendario', 'Lo que viene y lo pendiente'], wrapped: ['logros', 'Vuestro año en números'],
+    historial: ['historial', 'Quién ha cambiado qué y cuándo'], semana: ['calendario', 'Lo que viene y lo pendiente'], juegos: ['logros', 'Practicar jugando'], wrapped: ['logros', 'Vuestro año en números'],
     cuotas: ['caja', 'Quién está al día'], prestamos: ['prestamos', 'Quién tiene qué'],
     redes: ['redes', 'Qué se sube, cuándo y quién'], contactos: ['ficha', 'Gente útil para la banda'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
   };
