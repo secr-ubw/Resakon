@@ -3287,7 +3287,7 @@
     perfil: store.get('perfil', { nombre: '', inst: '', avisos: true }),
     tema: store.get('tema', 'auto'),          // 'claro' | 'noche' | 'auto'
     velo: store.get('velo', 0.75),            // cuánto se tapa el fondo (0 = foto entera, 1 = nada)
-    hayFondo: !!store.get('fondo', null),
+    hayFondo: !!store.get('fondo', null) || store.get('hayFondo', false),
     color: store.get('color', 'resakon'),
     tamLetra: store.get('tamLetra', 'normal'),
     letraTipo: store.get('letraTipo', 'resakon'),
@@ -3563,7 +3563,7 @@
       <p class="hint">Colores suaves para que no canse la vista. Cada uno tiene su versión clara y de noche. Si tienes una foto de fondo, la foto manda.</p>
       <div class="section-label"><span>Fondo de pantalla</span></div>
       ${S.hayFondo ? `
-        <div class="fondo-prev" style="background-image:url('${store.get('fondo', '')}');--velo:${S.velo}"><span>Tu fondo</span></div>
+        <div class="fondo-prev" style="background-image:url('${fondoURL || ''}');--velo:${S.velo}"><span>Tu fondo</span></div>
         <div class="row" style="display:block"><div class="rt">Cuánto se ve la foto<small>Más a la izquierda = más foto; más a la derecha = más legible</small></div>
           <input class="slider" type="range" min="0.35" max="0.92" step="0.01" value="${1.27 - S.velo}" data-act="velo-range" aria-label="Visibilidad del fondo"></div>
         <div class="btns2"><button class="btn sec" data-act="fondo">Cambiar foto</button><button class="btn sec" data-act="quitar-fondo">Quitar fondo</button></div>`
@@ -3781,8 +3781,31 @@
     mqOscuro.addEventListener ? mqOscuro.addEventListener('change', f) : mqOscuro.addListener(f);
   }
 
+  /* El fondo se guarda en IndexedDB: tiene mucho más espacio que localStorage
+     (que se llena con la copia de la hoja y las fotos de perfil) y no se borra al actualizar. */
+  const BD = {
+    abrir() { return this._p || (this._p = new Promise((ok, ko) => { try { const r = indexedDB.open('resakon', 1); r.onupgradeneeded = () => r.result.createObjectStore('archivos'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); } catch (e) { ko(e); } })); },
+    async get(k) { const db = await this.abrir(); return new Promise((ok, ko) => { const q = db.transaction('archivos').objectStore('archivos').get(k); q.onsuccess = () => ok(q.result ?? null); q.onerror = () => ko(q.error); }); },
+    async set(k, v) { const db = await this.abrir(); return new Promise((ok, ko) => { const tx = db.transaction('archivos', 'readwrite'); tx.objectStore('archivos').put(v, k); tx.oncomplete = () => ok(); tx.onerror = () => ko(tx.error); }); },
+    async del(k) { const db = await this.abrir(); return new Promise((ok) => { const tx = db.transaction('archivos', 'readwrite'); tx.objectStore('archivos').delete(k); tx.oncomplete = () => ok(); tx.onerror = () => ok(); }); }
+  };
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { /* opcional */ }
+  let fondoURL = null;
+  async function cargarFondo() {
+    let dato = null;
+    try { dato = await Promise.race([BD.get('fondo'), new Promise((_, ko) => setTimeout(() => ko(new Error('lento')), 2000))]); } catch { /* sin IndexedDB: usamos lo de antes */ }
+    const viejo = store.get('fondo', null);
+    if (!dato && viejo) {                       // de versiones anteriores: lo pasamos a IndexedDB
+      dato = viejo;
+      try { await BD.set('fondo', viejo); localStorage.removeItem('resakon:fondo'); } catch { /* se queda donde estaba */ }
+    }
+    if (fondoURL && fondoURL.startsWith('blob:')) URL.revokeObjectURL(fondoURL);
+    fondoURL = !dato ? null : typeof dato === 'string' ? dato : URL.createObjectURL(dato);
+    store.set('hayFondo', !!fondoURL);
+    aplicarFondo(); render();
+  }
   function aplicarFondo() {
-    const url = store.get('fondo', null);
+    const url = fondoURL;
     S.hayFondo = !!url;
     const el = document.getElementById('fondo');
     el.style.backgroundImage = url ? `url('${url}')` : '';
@@ -3830,9 +3853,10 @@
     if (!file) return;
     try {
       const data = await leerFoto(file);
-      store.set('fondo', data);
-      if (store.get('fondo', null) !== data) { toast('La foto es demasiado grande, prueba con otra'); return; }
-      aplicarFondo(); render(); toast('Fondo cambiado');
+      const blob = await (await fetch(data)).blob();
+      try { await BD.set('fondo', blob); }
+      catch { store.set('fondo', data); if (store.get('fondo', null) !== data) { toast('No hay espacio para guardar la foto, prueba con otra más pequeña'); return; } }
+      await cargarFondo(); toast('Fondo guardado 🖼️');
     } catch { toast('No se pudo abrir la foto'); }
   });
 
@@ -4376,6 +4400,7 @@
       case 'pin-quitar': S.pin = ''; try { localStorage.removeItem('resakon:pin'); } catch { /* nada */ } render(); toast('Edición desactivada'); break;
       case 'quitar-fondo':
         try { localStorage.removeItem('resakon:fondo'); } catch { /* nada */ }
+        BD.del('fondo').catch(() => {}); if (fondoURL && fondoURL.startsWith('blob:')) URL.revokeObjectURL(fondoURL); fondoURL = null; store.set('hayFondo', false);
         aplicarFondo(); render(); toast('Fondo quitado'); break;
       case 'avisos':
         S.perfil.avisos = !S.perfil.avisos; guardarPerfil(); render();
@@ -4432,7 +4457,7 @@
 
   /* ---------------- Arranque ---------------- */
   aplicarTema();
-  aplicarFondo();
+  aplicarFondo(); cargarFondo();
   const cache = store.get('cache', null);
   if (urlsOK() && cache) { S.raw = cache.raw; S.data = normalizar(cache.raw); S.actualizado = cache.t; S.origen = 'cache'; }
   else { S.raw = DEF; S.data = normalizar(DEF); }
