@@ -30,6 +30,10 @@
     contactos: '<rect x="4" y="3" width="15" height="18" rx="3"/><circle cx="11.5" cy="10" r="2.6"/><path d="M7.5 17c.7-2 2.2-3 4-3s3.3 1 4 3M21 7v3M21 13v3"/>',
     semana: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/>',
     wrapped: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1.5S10 8 12 8zM12 8c2-4 6-4 6-1.5S14 8 12 8z"/>',
+    acordes: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M13 3v18M5 8h14M5 13h14"/><circle cx="9" cy="10.5" r="1.4" fill="currentColor"/><circle cx="13" cy="15.5" r="1.4" fill="currentColor"/>',
+    reto: '<path d="M5 21V4"/><path d="M5 4h11l-2 3.5L16 11H5"/>',
+    escuela: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6"/>',
+    transporte: '<path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/>',
     juegos: '<rect x="2.5" y="7" width="19" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="18" cy="13.5" r="1"/>',
     pistas: '<path d="M4 6v12M8 9v6M12 4v16M16 8v8M20 11v2"/>',
     metronomo: '<path d="M9 3h6l4 18H5z"/><path d="M12 16l4.5-9M6 17h12"/>',
@@ -42,7 +46,7 @@
     entrada: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="1.5 2"/>',
     camara: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>'
   };
-  const EMOJI = { chat: '💬', equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
+  const EMOJI = { acordes: '🎸', reto: '🏁', escuela: '🎓', transporte: '🔁', chat: '💬', equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
   // sinEmoji: para las muestras del selector, que siempre dibujan el icono de línea
   const ico = (n, sinEmoji) => (!sinEmoji && document.documentElement.dataset.iconos === 'emoji')
     ? `<span class="ico-e" aria-hidden="true">${EMOJI[n] || '🎵'}</span>`
