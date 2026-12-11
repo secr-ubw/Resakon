@@ -114,7 +114,7 @@
       };
     })();
     function procesarSeguridad(todas) {
-      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], validas = new Set();
+      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], validas = new Set();
       const ok = (r) => validas.add(claveFila(r));
       let cuotaCfg = null, cierreGlobal = 0;
       const admin = ADMIN();
@@ -143,6 +143,9 @@
         } else if (r.tipo === 'evento' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+        } else if (r.tipo === 'miembro' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
         } else if (r.tipo === 'caja' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
@@ -155,7 +158,20 @@
           }
         }
       }
-      return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)) };
+      return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)) };
+    }
+    // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
+    function aplicarMiembros(base, ops) {
+      const lista = base.map(m => ({ ...m }));
+      const limpio = (m) => ({ nombre: String(m.nombre || '').trim().slice(0, 30), apodo: String(m.apodo || '').trim().slice(0, 30) || undefined, inst: String(m.inst || '').trim().slice(0, 20), rol: String(m.rol || '').trim().slice(0, 40) });
+      (ops || []).forEach(o => {
+        const i = lista.findIndex(m => m.nombre === o.id);
+        if (o.op === 'del') { if (i >= 0 && o.id !== ADMIN()) lista.splice(i, 1); return; }
+        const m = limpio({ ...(i >= 0 ? lista[i] : {}), ...o.m, nombre: o.id });
+        if (!m.nombre) return;
+        if (i >= 0) lista[i] = m; else lista.push(m);
+      });
+      return lista;
     }
 
     function parseMarca(s) {
@@ -183,6 +199,7 @@
       try {
         const filas = resp.map(r => ({ t: parseMarca(r.marca_temporal || r.timestamp || r.marca_de_tiempo), nombre: String(r.nombre || '').trim(), tipo: norm(r.tipo), ensayo: String(r.ensayo || '').trim(), respuesta: norm(r.respuesta), detalle: String(r.detalle || '') })).sort((a, b) => a.t - b.t);
         const seg = procesarSeguridad(filas);
+        if (seg.miembrosOps.length) CFG.miembros = aplicarMiembros(CFG.miembros || [], seg.miembrosOps);
         if (seg.evOps.length) {
           const mapa = new Map();
           (eventos || []).forEach(r => { const fe = parseFecha(r.fecha); if (fe) mapa.set(`h:${fe} ${parseHora(r.inicio || r.hora || r.hora_inicio) || ''}`.trim(), r); });

@@ -4,6 +4,9 @@
   'use strict';
 
   const CFG = window.RESAKON_CONFIG || { urls: {}, miembros: [] };
+  // Miembros de config.js; Samuel puede añadir, cambiar o quitar desde la app (cambios firmados)
+  const MIEMBROS_BASE = JSON.parse(JSON.stringify(CFG.miembros || []));
+  const CHAT_ON = CFG.chat === true;      // el chat está apagado por ahora (config.js → chat: true para volver a ponerlo)
   const DEF = window.RESAKON_DEFAULT || { canciones: [], recursos: [], eventos: [] };
 
   const INSTR = [
@@ -260,7 +263,7 @@
       for (let i = 0; i < enlaces.length; i += 3) {          // de 3 en 3 para no saturar a Google
         const lote = enlaces.slice(i, i + 3);
         const res = await Promise.all(lote.map((u, n) => bajarConReintento(u, 'Enlace ' + (i + n + 1)).catch(e => { fallos.push(e.message); return null; })));
-        res.forEach(f => { if (!f) return; const t = tipoHoja(f.cols || []); if (t) { raw[t] = f; encontradas.add(t); } });
+        res.forEach((f, n) => { if (!f) return; const t = tipoHoja(f.cols || []); if (t) { raw[t] = f; encontradas.add(t); if (t === 'respuestas') S.urlResp = lote[n]; } });
       }
       if (!encontradas.has('canciones') || !encontradas.has('eventos')) {
         throw new Error(`no encuentro la pestaña ${!encontradas.has('canciones') ? 'Canciones' : 'Ensayos'}${fallos.length ? ' (' + fallos[0] + ')' : ' entre los enlaces'}`);
@@ -280,6 +283,7 @@
       store.set('cache', { raw, t: S.actualizado });
       S.ultimoError = fallos.length ? fallos.join(' · ') : '';
       try { comprobarNovedades(); } catch (e) { console.warn(e); }
+      try { avisarNuevosChat(); } catch (e) { console.warn(e); }
       setTimeout(() => reenviarPendientes(false).catch(() => {}), 1500);
       if (manual) toast(fallos.length ? 'Actualizado (alguna pestaña no cargó)' : 'Actualizado');
     } catch (err) {
@@ -330,6 +334,12 @@
     const firmasHoja = new Set(filas.map(firmaResp));
     const seg = procesarSeguridad([...filas, ...locales0.filter(l => !firmasHoja.has(firmaResp(l)))].sort((a, b) => a.t - b.t));
     aplicarEventosApp(seg.evOps);
+    CFG.miembros = aplicarMiembros(MIEMBROS_BASE, seg.miembrosOps);
+    // Si Samuel ha quitado a quien usa este móvil, vuelve a la pantalla de elegir nombre
+    if (S.origen === 'sheets' && S.perfil.nombre && !CFG.miembros.some(m => m.nombre === S.perfil.nombre)) {
+      const n = S.perfil.nombre; S.perfil.nombre = ''; guardarPerfil(); store.set('sesion', {});
+      setTimeout(() => toast(`${n} ya no está en la lista de la banda`), 500);
+    }
     S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas; S.cuotaCfg = seg.cuotaCfg; S.cierreGlobal = seg.cierreGlobal;
     const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
     S.filasHist = filas; S.localesHist = locales0;
@@ -472,7 +482,7 @@
   const leerJSON = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
   function procesarSeguridad(todas) {
-    const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], validas = new Set();
+    const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], validas = new Set();
     const ok = (r) => validas.add(claveFila(r));
     let cuotaCfg = null, cierreGlobal = 0;
     const admin = ADMIN();
@@ -501,6 +511,9 @@
       } else if (r.tipo === 'evento' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+      } else if (r.tipo === 'miembro' && r.nombre === admin) {
+        const d = leerJSON(r.detalle);
+        if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
       } else if (r.tipo === 'caja' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
@@ -513,7 +526,20 @@
         }
       }
     }
-    return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)) };
+    return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)) };
+  }
+  // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
+  function aplicarMiembros(base, ops) {
+    const lista = base.map(m => ({ ...m }));
+    const limpio = (m) => ({ nombre: String(m.nombre || '').trim().slice(0, 30), apodo: String(m.apodo || '').trim().slice(0, 30) || undefined, inst: String(m.inst || '').trim().slice(0, 20), rol: String(m.rol || '').trim().slice(0, 40) });
+    (ops || []).forEach(o => {
+      const i = lista.findIndex(m => m.nombre === o.id);
+      if (o.op === 'del') { if (i >= 0 && o.id !== ADMIN()) lista.splice(i, 1); return; }
+      const m = limpio({ ...(i >= 0 ? lista[i] : {}), ...o.m, nombre: o.id });
+      if (!m.nombre) return;
+      if (i >= 0) lista[i] = m; else lista.push(m);
+    });
+    return lista;
   }
 
   const sesion = () => store.get('sesion', {});
@@ -739,6 +765,9 @@
         return R === 'del' ? `borró de la caja ${txt}` : R === 'edit' ? `cambió en la caja ${txt}` : `apuntó en la caja ${txt}`;
       }
       case 'post': { const d = leerJSON(r.detalle) || {}; return R === 'hecho' ? 'marcó como publicada una publicación' : R === 'pendiente' ? 'volvió a dejar pendiente una publicación' : R === 'del' ? 'borró una publicación' : R === 'edit' ? `cambió la publicación «${d.texto || ''}»` : `añadió a redes «${d.texto || ''}»`; }
+      case 'miembro': { const d = (leerJSON(r.detalle) || {}).m || {}; return R === 'del' ? `quitó a ${r.ensayo} de la banda` : R === 'edit' ? `cambió los datos de ${r.ensayo}${d.rol ? ' (' + d.rol + ')' : ''}` : `añadió a ${r.ensayo} a la banda${d.rol ? ' como ' + d.rol : ''}`; }
+      case 'chat': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró un mensaje del chat' : `escribió en el chat: «${String(d.texto || '').slice(0, 80)}»`; }
+      case 'reac': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una reacción en el chat' : `reaccionó con ${d.e || ''} en el chat`; }
       case 'coment': { const d = leerJSON(r.detalle) || {}; if (R === 'del') return 'borró un comentario'; const [t, ...k] = String(d.sobre || '').split(':'); const sob = t === 'c' ? tituloCancion(k.join(':')) : nombreEvento(k.join(':')); return `comentó en ${sob}: «${String(d.texto || '').slice(0, 80)}»`; }
       case 'pistas': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó unas pistas separadas' : `${R === 'edit' ? 'cambió' : 'añadió'} las pistas separadas de ${tituloCancion(d.cancion)}`; }
       case 'mapa': { const d = leerJSON(r.detalle) || {}; return R === 'edit' ? 'cambió el mapa de una canción' : `creó el mapa de ${tituloCancion(d.cancion)}`; }
@@ -775,7 +804,8 @@
     const filas = (S.filasHist || []).slice().sort((a, b) => a.t - b.t);
     const enHoja = new Set(filas.map(firmaResp));
     const locales = (S.localesHist || []).filter(l => !enHoja.has(firmaResp(l))).map(l => ({ ...l, local: true }));
-    const todas = [...filas, ...locales].sort((a, b) => a.t - b.t);
+    // Los mensajes y reacciones del chat no se apuntan aquí (solo los borrados, por si hay que deshacerlos)
+    const todas = [...filas, ...locales].filter(r => !(r.tipo === 'reac' || (r.tipo === 'chat' && r.respuesta !== 'del'))).sort((a, b) => a.t - b.t);
     const ultimoEq = {};
     const items = todas.map(r => {
       let previo = null;
@@ -792,7 +822,7 @@
       <div class="chips-f">${['', ...nombres].map(n => `<button class="chip-f ${filtro === n ? 'on' : ''}" data-hfil="${esc(n)}">${n ? esc(n) : 'Todos'}</button>`).join('')}</div>
       ${vis.length ? `<div class="hist">${vis.map(({ r, txt }) => {
         const k = claveFila(r), anul = !r.local && S.anulados.has(k);
-        const falsa = !r.local && ['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones'].includes(r.tipo) && !(S.validas || new Set()).has(k);
+        const falsa = !r.local && ['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones', 'miembro'].includes(r.tipo) && !(S.validas || new Set()).has(k);
         const puede = admin && !r.local && !['clave', 'anular'].includes(r.tipo);
         return `<div class="hrow ${anul || falsa ? 'anul' : ''}" style="--mc:${colorMiembro(r.nombre)}">
           ${avatar(r.nombre, 34)}
@@ -807,8 +837,8 @@
     const out = [];
     const val = S.validas || new Set();
     (S.filasHist || []).forEach(r => {
-      if (['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones'].includes(r.tipo) && !val.has(claveFila(r)))
-        out.push({ t: r.t, k: claveFila(r), txt: `⚠️ Cambio rechazado: «${r.nombre}» intentó ${r.tipo === 'clave' ? 'tocar una contraseña' : r.tipo === 'caja' ? 'tocar la caja' : r.tipo === 'evento' ? 'tocar el calendario' : r.tipo === 'anular' ? 'anular un cambio' : 'usar el control maestro'} sin permiso` });
+      if (['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones', 'miembro'].includes(r.tipo) && !val.has(claveFila(r)))
+        out.push({ t: r.t, k: claveFila(r), txt: `⚠️ Cambio rechazado: «${r.nombre}» intentó ${r.tipo === 'clave' ? 'tocar una contraseña' : r.tipo === 'caja' ? 'tocar la caja' : r.tipo === 'evento' ? 'tocar el calendario' : r.tipo === 'miembro' ? 'cambiar los miembros de la banda' : r.tipo === 'anular' ? 'anular un cambio' : 'usar el control maestro'} sin permiso` });
       if (r.tipo === 'alerta' && r.respuesta === 'fallos')
         out.push({ t: r.t, k: claveFila(r), txt: `🔐 ${r.detalle} contraseñas mal seguidas para entrar como ${r.ensayo}${r.nombre && r.nombre !== '(sin perfil)' && r.nombre !== r.ensayo ? ' (desde el móvil de ' + r.nombre + ')' : ''}` });
     });
@@ -849,7 +879,24 @@
     const ult = {};
     (S.filasHist || []).forEach(r => { if (!ult[r.nombre] || r.t > ult[r.nombre]) ult[r.nombre] = r.t; });
     const anul = (S.anulados || new Set()).size;
+    const ed = S.mbEdit && ms.find(m => m.nombre === S.mbEdit);
+    const form = S.mbEdit !== undefined && S.mbEdit !== null;
     return `<h1 class="h-title" style="margin:6px 0 4px">Control maestro</h1>
+      <div class="section-label"><span>Miembros de la banda</span><small>${ms.length}</small></div>
+      ${ms.map(m => `<div class="row">${avatar(m.nombre, 36)}
+        <div class="rt">${esc(m.nombre)}${m.apodo ? ` <small style="display:inline">(${esc(m.apodo)})</small>` : ''}<small>${esc(m.rol || '')}${m.inst ? ' · ' + esc((INSTR.find(i => i.id === m.inst) || {}).label || m.inst) : ''}</small></div>
+        <button class="btn sec mb-b" data-mbedit="${esc(m.nombre)}" aria-label="Editar ${esc(m.nombre)}">✏️</button>
+        ${m.nombre !== ADMIN() ? `<button class="btn sec mb-b" data-mbdel="${esc(m.nombre)}" aria-label="Quitar ${esc(m.nombre)}">🗑</button>` : ''}
+      </div>`).join('')}
+      ${form ? `<div class="card mb-form">
+        <b>${ed ? 'Editar a ' + esc(ed.nombre) : 'Nuevo miembro'}</b>
+        <label>Nombre${ed ? ' (no se puede cambiar)' : ''}<input class="inp" id="mb-nombre" maxlength="30" value="${esc(ed ? ed.nombre : '')}" ${ed ? 'disabled' : ''} placeholder="Como aparecerá en la app"></label>
+        <label>Apodo (opcional)<input class="inp" id="mb-apodo" maxlength="30" value="${esc(ed && ed.apodo || '')}"></label>
+        <label>Instrumento<select class="inp" id="mb-inst">${INSTR.map(i => `<option value="${i.id}" ${ed && ed.inst === i.id ? 'selected' : ''}>${esc(i.label)}</option>`).join('')}</select></label>
+        <label>Papel en la banda<input class="inp" id="mb-rol" maxlength="40" value="${esc(ed && ed.rol || '')}" placeholder="Ej.: Guitarra rítmica, Coros…"></label>
+        <div class="btns2"><button class="btn sec" data-act="mb-cancelar">Cancelar</button><button class="btn" data-act="mb-guardar">${ed ? 'Guardar cambios' : 'Añadir a la banda'}</button></div>
+      </div>` : '<button class="btn" data-act="mb-nuevo" style="margin-top:6px">➕ Añadir miembro</button>'}
+      <p class="hint">Al añadir a alguien, la primera vez que entre en la app elegirá su nombre y creará su contraseña. Si quitas a alguien, deja de salir en la app, pero lo que hizo (asistencias, votos, caja…) se queda guardado. Se pide tu contraseña maestra.</p>
       <div class="section-label"><span>Contraseñas</span></div>
       ${ms.map(m => { const c = cl[m.nombre]; const tiene = c && c.v; return `<div class="row">
         ${avatar(m.nombre, 36)}
@@ -1321,20 +1368,56 @@
 
 
   /* ---------- Juegos para practicar ---------- */
+  function filasJuego(id) {
+    const anul = S.anulados || new Set();
+    return [...(S.filasHist || []), ...(S.localesHist || [])].filter(r => r.tipo === 'juego' && (!id || r.ensayo === id) && !anul.has(claveFila(r)));
+  }
   function recordsJuego(id) {
     const mejor = {};
-    [...(S.filasHist || []), ...(S.localesHist || [])].filter(r => r.tipo === 'juego' && r.ensayo === id).forEach(r => {
-      const p = parseInt(r.respuesta, 10) || 0; if (p > (mejor[r.nombre] || 0)) mejor[r.nombre] = p;
+    filasJuego(id).forEach(r => {
+      const p = parseInt(r.respuesta, 10) || 0, d = leerJSON(r.detalle) || {};
+      const m = mejor[r.nombre] = mejor[r.nombre] || { nombre: r.nombre, pts: 0, nivel: 1, t: 0 };
+      if (p > m.pts) { m.pts = p; m.t = r.t; }
+      m.nivel = Math.max(m.nivel, Math.min(10, parseInt(d.nivel, 10) || 1));
     });
-    return Object.entries(mejor).map(([nombre, pts]) => ({ nombre, pts })).sort((a, b) => b.pts - a.pts);
+    return Object.values(mejor).filter(m => m.pts > 0).sort((a, b) => b.pts - a.pts);
+  }
+  // Campeón de juegos: 3 puntos por cada 1º puesto, 2 por cada 2º y 1 por cada 3º
+  function campeonesJuegos() {
+    const tot = {};
+    ((window.JUEGOS && JUEGOS.lista) || []).forEach(j => recordsJuego(j.id).slice(0, 3).forEach((r, i) => {
+      const t = tot[r.nombre] = tot[r.nombre] || { nombre: r.nombre, pts: 0, oros: 0, juegos: 0 };
+      t.pts += 3 - i; if (i === 0) t.oros++;
+    }));
+    ((window.JUEGOS && JUEGOS.lista) || []).forEach(j => recordsJuego(j.id).forEach(r => { if (tot[r.nombre]) tot[r.nombre].juegos++; }));
+    return Object.values(tot).sort((a, b) => b.pts - a.pts || b.oros - a.oros);
+  }
+  function tablaPuntuaciones() {
+    const lista = (window.JUEGOS && JUEGOS.lista) || [];
+    const tab = S.jgTab || 'total', yo = S.perfil.nombre;
+    const fila = (pos, nombre, valor, extra) => `<div class="pt-fila ${nombre === yo ? 'yo' : ''}"><span class="pt-pos">${pos <= 3 ? ['🥇', '🥈', '🥉'][pos - 1] : pos}</span>
+      <span class="att-p">${avatar(nombre, 28)}<span><b>${esc(apodoDe(nombre))}</b>${extra ? `<small>${extra}</small>` : ''}</span></span><b class="pt-val">${valor}</b></div>`;
+    let cuerpo;
+    if (tab === 'total') {
+      const c = campeonesJuegos();
+      cuerpo = c.length ? c.map((r, i) => fila(i + 1, r.nombre, r.pts + ' pts', `${r.oros} récord${r.oros === 1 ? '' : 's'} · juega a ${r.juegos} de ${lista.length}`)).join('')
+        + '<p class="hint" style="margin:8px 2px 0">1º puesto en un juego = 3 pts · 2º = 2 · 3º = 1.</p>' : '<p class="hint">Aún no hay récords.</p>';
+    } else {
+      const rs = recordsJuego(tab), mx = (rs[0] || {}).pts || 1;
+      cuerpo = rs.length ? rs.map((r, i) => fila(i + 1, r.nombre, r.pts, `nivel máximo ${r.nivel}${r.t ? ' · ' + esc(fmt(new Date(r.t), { day: 'numeric', month: 'short' })) : ''}<span class="bar" style="display:block;margin-top:4px"><i style="width:${r.pts / mx * 100}%"></i></span>`)).join('') : '<p class="hint">Nadie ha jugado aún a este. ¡Estrena el récord!</p>';
+    }
+    return `<div class="section-label"><span>🏆 Tabla de puntuaciones</span></div>
+      <div class="seg pt-tabs"><button data-jgtab="total" class="${tab === 'total' ? 'on' : ''}">General</button>${lista.map(j => `<button data-jgtab="${j.id}" class="${tab === j.id ? 'on' : ''}" title="${esc(j.n)}">${j.e}</button>`).join('')}</div>
+      <div class="pt-lista">${cuerpo}</div>`;
   }
   function seccionJuegos() {
     const lista = (window.JUEGOS && JUEGOS.lista) || [];
     return `<h1 class="h-title" style="margin:6px 0 4px">Juegos</h1>
       <p class="hint" style="margin-top:0">Arcades clásicos, pero para practicar: leer notas, tocar a tiempo y entender las figuras.</p>
-      ${lista.map(j => { const rs = recordsJuego(j.id); return `<button class="jg-card" data-juego="${j.id}">
-        <span class="jg-e">${j.e}</span><span class="jg-t"><b>${esc(j.n)}</b><small>${esc(j.desc)}</small>
+      ${lista.map(j => { const rs = recordsJuego(j.id); const nv = Math.max(JUEGOS.nivelMax ? JUEGOS.nivelMax(j.id) : 1, (rs.find(r => r.nombre === S.perfil.nombre) || {}).nivel || 1); return `<button class="jg-card" data-juego="${j.id}">
+        <span class="jg-e">${j.e}</span><span class="jg-t"><b>${esc(j.n)}</b><small>${esc(j.desc)} · tu nivel ${nv}/10</small>
         ${rs.length ? `<span class="jg-top">${rs.slice(0, 3).map((r, i) => `${['🥇', '🥈', '🥉'][i]} ${esc(apodoDe(r.nombre))} ${r.pts}`).join(' · ')}</span>` : '<span class="jg-top">Nadie ha jugado aún. ¡Estrena el récord!</span>'}</span><span class="g-chev2">›</span></button>`; }).join('')}
+      ${tablaPuntuaciones()}
       <p class="hint">Los récords se comparten con la banda. Funcionan mejor con el sonido activado.</p>`;
   }
 
@@ -1418,6 +1501,159 @@
     if (!texto) return toast('Escribe algo');
     enviarCol('coment', 'm:' + nuevoId(), 'add', { sobre, texto }, 'Comentario enviado 💬');
   }
+
+  /* ================= Chat de la banda ================= */
+  const REACC = ['👍', '❤️', '😂', '🔥', '🎸', '😮'];
+  const chatVisto = () => store.get('chatVisto:' + (S.perfil.nombre || ''), 0);
+  function chatNoLeidos() {
+    const yo = S.perfil.nombre; if (!yo) return 0;
+    const v = chatVisto();
+    return (S.chat || []).filter(m => m.autor !== yo && m.t > v).length;
+  }
+  function meMencionan(m) {
+    const yo = S.perfil.nombre; if (!yo || m.autor === yo) return false;
+    const mb = (CFG.miembros || []).find(x => x.nombre === yo) || {};
+    const t = norm(m.texto);
+    return [yo, mb.apodo].filter(Boolean).some(n => t.includes('@' + norm(n))) || /@todos|@banda/.test(t);
+  }
+  function textoChat(txt) {
+    const ms = (CFG.miembros || []).flatMap(m => [m.nombre, m.apodo]).filter(Boolean);
+    return esc(txt)
+      .replace(/https?:\/\/[^\s<]+/g, (u) => { const ok = safeUrl(u.replace(/&amp;/g, '&')); return ok ? `<span class="cm-link" data-url="${esc(ok)}">${u.length > 40 ? u.slice(0, 38) + '…' : u}</span>` : u; })
+      .replace(/@([\wÀ-ÿ]+)/g, (t, n) => ms.some(x => norm(x) === norm(n)) || /^(todos|banda)$/i.test(n) ? `<b class="cm-menc">${t}</b>` : t)
+      .replace(/\n/g, '<br>');
+  }
+  function listaChatHTML() {
+    const yo = S.perfil.nombre, lista = S.chat || [];
+    if (!lista.length) return `<div class="vacio chat-vacio">${window.ARTE ? ARTE.escena('avisos') || '' : ''}<p>Todavía no hay mensajes.<br>¡Escribe el primero! 🎸</p></div>`;
+    const enHoja = new Set((S.filasHist || []).filter(r => r.tipo === 'chat').map(r => r.ensayo));
+    const porId = Object.fromEntries(lista.map(m => [m.id, m]));
+    const dia = (t) => { const d = isoDay(new Date(t)), h = isoDay(new Date()), a = isoDay(new Date(Date.now() - DIA)); return d === h ? 'Hoy' : d === a ? 'Ayer' : cap1(fmt(new Date(t), { weekday: 'long', day: 'numeric', month: 'long' })); };
+    let out = '', ultDia = '', prev = null;
+    const visto = S.chatVistoAntes || 0;
+    let marcaNuevos = false;
+    lista.forEach(m => {
+      const d = dia(m.t);
+      if (d !== ultDia) { out += `<div class="chat-dia"><span>${esc(d)}</span></div>`; ultDia = d; prev = null; }
+      if (!marcaNuevos && visto && m.t > visto && m.autor !== yo) { out += '<div class="chat-nuevos"><span>Mensajes nuevos</span></div>'; marcaNuevos = true; prev = null; }
+      const mio = m.autor === yo, seguido = prev && prev.autor === m.autor && m.t - prev.t < 5 * 60000;
+      const r = (S.reacciones || {})[m.id] || {};
+      const cuenta = {}; Object.entries(r).forEach(([n, e]) => { (cuenta[e] = cuenta[e] || []).push(n); });
+      const q = m.resp && porId[m.resp];
+      const col = colorMiembro(m.autor);
+      out += `<div style="--mc:${col};--mt:${textoSobre(col)}" class="cmsg ${mio ? 'mio' : ''} ${seguido ? 'seg' : ''} ${meMencionan(m) ? 'menc' : ''} ${S.chatSel === m.id ? 'sel' : ''}" data-cmsg="${esc(m.id)}">
+        ${mio ? '' : seguido ? '<span class="cmsg-av"></span>' : `<span class="cmsg-av">${avatar(m.autor, 30)}</span>`}
+        <div class="cmsg-b">
+          ${!mio && !seguido ? `<b class="cmsg-n" style="color:${col}">${esc(apodoDe(m.autor))}</b>` : ''}
+          ${m.resp ? `<div class="cmsg-q" style="--c:${q ? colorMiembro(q.autor) : 'var(--muted)'}"><b>${q ? esc(apodoDe(q.autor)) : 'Mensaje'}</b>${q ? esc(String(q.texto).slice(0, 90)) : 'borrado'}</div>` : ''}
+          <p>${textoChat(m.texto)}</p>
+          <small class="cmsg-h">${m.tEd ? 'editado · ' : ''}${new Date(m.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}${mio ? (enHoja.has(m.id) ? ' ✓' : ' 🕓') : ''}</small>
+        </div>
+      </div>
+      ${Object.keys(cuenta).length ? `<div class="cmsg-r ${mio ? 'mio' : ''}">${Object.entries(cuenta).map(([e, ns]) => `<button data-creac="${esc(m.id)}|${esc(e)}" class="${ns.includes(yo) ? 'yo' : ''}" title="${esc(ns.map(apodoDe).join(', '))}">${esc(e)}${ns.length > 1 ? ' ' + ns.length : ''}</button>`).join('')}</div>` : ''}
+      ${S.chatSel === m.id ? `<div class="cmsg-acc ${mio ? 'mio' : ''}">${REACC.map(e => `<button data-creac="${esc(m.id)}|${e}" class="${r[yo] === e ? 'yo' : ''}">${e}</button>`).join('')}
+        <button data-cresp="${esc(m.id)}">↩ Responder</button><button data-ccopiar="${esc(m.id)}">⧉ Copiar</button>${mio || esAdmin() ? `<button data-cdel="${esc(m.id)}">🗑 Borrar</button>` : ''}</div>` : ''}`;
+      prev = m;
+    });
+    return out;
+  }
+  // Blanco o negro según lo claro que sea el color de fondo
+  function textoSobre(hex) {
+    const n = parseInt(String(hex).slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? '#0b1030' : '#ffffff';
+  }
+  function respChatHTML() {
+    const m = S.chatResp && (S.chat || []).find(x => x.id === S.chatResp);
+    return m ? `<div class="chat-resp"><span><b>↩ ${esc(apodoDe(m.autor))}</b>${esc(String(m.texto).slice(0, 80))}</span><button data-act="chat-resp-x" aria-label="Quitar respuesta">✕</button></div>` : '';
+  }
+  function seccionChat() {
+    const yo = S.perfil.nombre, puede = yo && respuestasOK();
+    S.chatVistoAntes = chatVisto();
+    marcarChatLeido();
+    const ms = CFG.miembros || [];
+    return `<div class="chat">
+      <div class="chat-cab"><h1 class="h-title" style="margin:0">Chat</h1><span class="chat-av">${ms.slice(0, 6).map(m => avatar(m.nombre, 24)).join('')}</span></div>
+      <p class="hint" style="margin:2px 0 8px">Para toda la banda. Escribe <b>@nombre</b> para avisar a alguien o <b>@todos</b>. Toca un mensaje para reaccionar o responder.</p>
+      <div id="chat-lista" class="chat-lista">${listaChatHTML()}</div>
+      ${puede ? `<div class="chat-form"><div id="chat-resp">${respChatHTML()}</div>
+        <div class="chat-fila"><textarea id="chat-txt" class="inp" rows="1" maxlength="1000" placeholder="Mensaje para la banda…">${esc(S.chatBorrador || '')}</textarea><button class="chat-env" data-act="chat-enviar" aria-label="Enviar">➤</button></div>
+        <small class="chat-nota">Los mensajes tardan hasta unos minutos en llegar a los demás (Google los publica cada poco).</small></div>`
+        : '<p class="hint">Elige tu nombre en «Yo» para escribir.</p>'}
+    </div>`;
+  }
+  function marcarChatLeido() {
+    const yo = S.perfil.nombre; if (!yo) return;
+    const ult = Math.max(0, ...(S.chat || []).map(m => m.t));
+    if (ult > chatVisto()) store.set('chatVisto:' + yo, ult);
+    badgeChat();
+  }
+  function enChat() { return !!(S.detalle && S.detalle.tipo === 'seccion' && S.detalle.id === 'chat' && $('#panel').classList.contains('open')); }
+  function bajarChat(forzar) {
+    const p = $('#panel'), l = document.getElementById('chat-lista');
+    if (!l) return;
+    const abajo = forzar || p.scrollHeight - p.scrollTop - p.clientHeight < 140;
+    l.innerHTML = listaChatHTML();
+    const r = document.getElementById('chat-resp'); if (r) r.innerHTML = respChatHTML();
+    marcarChatLeido();
+    if (abajo) requestAnimationFrame(() => { p.scrollTop = p.scrollHeight; });
+  }
+  function badgeChat() {
+    const b = document.getElementById('chat-badge'); if (!b) return;
+    const tab = b.closest('.tab'); if (tab) tab.hidden = !CHAT_ON;
+    document.body.classList.toggle('sin-chat', !CHAT_ON);
+    if (!CHAT_ON) { b.hidden = true; return; }
+    const n = chatNoLeidos();
+    b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
+  }
+  async function enviarChat() {
+    const ta = document.getElementById('chat-txt');
+    const texto = ta ? ta.value.trim() : '';
+    if (!texto) return toast('Escribe algo');
+    const datos = { texto: texto.slice(0, 1000) };
+    if (S.chatResp) datos.resp = S.chatResp;
+    ta.value = ''; S.chatBorrador = ''; S.chatResp = null; S.chatSel = null; ta.style.height = '';
+    S.chatVistoAntes = Date.now();
+    await enviarCol('chat', 'c:' + nuevoId(), 'add', datos);
+    bajarChat(true);
+    vibrar(10);
+  }
+  // Busca mensajes nuevos: cada 15 s con el chat abierto y cada 90 s con la app abierta
+  async function actualizarChat() {
+    if (!CHAT_ON || !S.urlResp || S.cargando || S.chatBajando || S.origen !== 'sheets') return;
+    S.chatBajando = true;
+    try {
+      const f = await bajarCSV(S.urlResp);
+      if (f && (f.cols || []).length) { S.raw.respuestas = f; procesarRespuestas(); avisarNuevosChat(); badgeChat(); if (enChat()) bajarChat(); }
+    } catch (e) { /* sin conexión: ya lo intentará luego */ }
+    S.chatBajando = false; S.ultChat = Date.now();
+  }
+  setInterval(() => {
+    if (document.hidden) return;
+    if (enChat() || Date.now() - (S.ultChat || 0) > 90000) actualizarChat();
+  }, 15000);
+  function avisarNuevosChat() {
+    const yo = S.perfil.nombre; if (!CHAT_ON || !yo || S.origen !== 'sheets') return;
+    const k = 'chatAvisado:' + yo, ant = store.get(k, null);
+    const ult = Math.max(0, ...(S.chat || []).map(m => m.t));
+    store.set(k, Math.max(ult, ant || 0));
+    if (ant == null || enChat()) return;
+    const nuevos = (S.chat || []).filter(m => m.t > ant && m.autor !== yo);
+    if (!nuevos.length) return;
+    const menc = nuevos.find(meMencionan), m = menc || nuevos[nuevos.length - 1];
+    toast(menc ? `📣 ${apodoDe(m.autor)} te ha mencionado: ${String(m.texto).slice(0, 60)}` : nuevos.length > 1 ? `💬 ${nuevos.length} mensajes nuevos en el chat` : `💬 ${apodoDe(m.autor)}: ${String(m.texto).slice(0, 70)}`);
+    if (window.ARTE && S.perfil.sonidos !== false) try { ARTE.sonido && ARTE.sonido('nota'); } catch { /* nada */ }
+    vibrar(menc ? [40, 60, 40] : 30);
+  }
+
+  // Escribir en el chat: guardar el borrador, crecer al escribir y Intro para enviar (en ordenador)
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'chat-txt') return;
+    S.chatBorrador = e.target.value;
+    e.target.style.height = 'auto'; e.target.style.height = Math.min(140, e.target.scrollHeight) + 'px';
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.id === 'chat-txt' && e.key === 'Enter' && !e.shiftKey && !(window.matchMedia && matchMedia('(pointer: coarse)').matches)) { e.preventDefault(); enviarChat(); }
+  });
 
   /* ---------- Mapa de la canción ---------- */
   const COL_PARTE = (n) => { const t = norm(n); return /intro/.test(t) ? '#7f9bff' : /estrib|coro|chorus/.test(t) ? '#ff6a3d' : /estrof|verso|verse/.test(t) ? '#1f4fff' : /puente|bridge|pre/.test(t) ? '#8e44ff' : /solo/.test(t) ? '#f2a900' : /final|outro|fin/.test(t) ? '#0f9d58' : '#00a8ff'; };
@@ -1614,12 +1850,14 @@
   const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const nombresBanda = () => (CFG.miembros || []).map(m => m.nombre);
   function procesarColecciones(rows) {
-    const col = { post: new Map(), contacto: new Map(), prestamo: new Map(), propuesta: new Map(), compra: new Map(), coment: new Map(), mapa: new Map(), pistas: new Map() };
+    const col = { post: new Map(), contacto: new Map(), prestamo: new Map(), propuesta: new Map(), compra: new Map(), coment: new Map(), mapa: new Map(), pistas: new Map(), chat: new Map() };
+    const reac = {};
     const cuotaAviso = {};
     const admin = ADMIN();
     for (const r of rows) {
       if (!r.nombre) continue;
       if (r.tipo === 'cuota' && r.ensayo) { (cuotaAviso[r.ensayo] = cuotaAviso[r.ensayo] || {})[r.nombre] = r.respuesta !== 'no'; continue; }
+      if (r.tipo === 'reac' && r.ensayo) { const e = (leerJSON(r.detalle) || {}).e; const m = reac[r.ensayo] = reac[r.ensayo] || {}; if (r.respuesta === 'del' || !e) delete m[r.nombre]; else m[r.nombre] = String(e).slice(0, 8); continue; }
       const m = col[r.tipo]; if (!m || !r.ensayo) continue;
       const op = r.respuesta || 'add', cur = m.get(r.ensayo);
       const d = leerJSON(r.detalle) || {};
@@ -1637,14 +1875,29 @@
     S.contactos = [...col.contacto.values()].sort((a, b) => (a.rol || '').localeCompare(b.rol || '') || (a.nombre || '').localeCompare(b.nombre || ''));
     S.prestamos = [...col.prestamo.values()].sort((a, b) => b.t - a.t);
     S.comentarios = [...col.coment.values()].sort((a, b) => a.t - b.t);
+    S.chat = [...col.chat.values()].filter(m => m.texto).sort((a, b) => a.t - b.t);
+    S.reacciones = reac;
     S.pistas = Object.fromEntries([...col.pistas.values()].map(m => [m.cancion, m]));
     S.mapas = Object.fromEntries([...col.mapa.values()].map(m => [m.cancion, m]));
     S.compras = [...col.compra.values()].sort((a, b) => (b.urgente ? 1 : 0) - (a.urgente ? 1 : 0) || a.t - b.t);
     S.propuestasApp = [...col.propuesta.values()].map(p => ({ id: p.id, titulo: String(p.titulo || '').trim(), artista: String(p.artista || '').trim(), url: safeUrl(p.enlace), por: p.autor, cerrada: !!p.cerrada, app: true, autor: p.autor })).filter(p => p.titulo);
     S.cuotaAviso = cuotaAviso;
-    const colores = {};
-    rows.forEach(r => { if (r.tipo === 'color' && r.nombre && /^#[0-9a-f]{6}$/i.test(r.respuesta)) colores[r.nombre] = r.respuesta; });
-    S.coloresMiembro = colores;
+    // Colores únicos: el primero que elige un color se lo queda; si otro lo pide después, no se le da
+    const colores = {}, dueñoColor = {};
+    rows.filter(r => r.tipo === 'color' && r.nombre && /^#[0-9a-f]{6}$/i.test(r.respuesta)).sort((a, b) => a.t - b.t).forEach(r => {
+      const c = r.respuesta.toLowerCase();
+      if (dueñoColor[c] && dueñoColor[c] !== r.nombre) return;
+      if (colores[r.nombre]) delete dueñoColor[colores[r.nombre]];
+      colores[r.nombre] = c; dueñoColor[c] = r.nombre;
+    });
+    // Los que no han elegido reciben uno libre, distinto del de los demás
+    (CFG.miembros || []).forEach((m, i) => {
+      if (colores[m.nombre]) return;
+      const bi = MIEMBROS_BASE.findIndex(x => x.nombre === m.nombre), pi = (bi >= 0 ? bi : i) % COLORES_AV.length;   // mismo color aunque se quite a alguien
+      const c = [COLORES_AV[pi], ...COLORES_MIEMBRO].find(x => !dueñoColor[x.toLowerCase()]) || COLORES_AV[pi];
+      colores[m.nombre] = c.toLowerCase(); dueñoColor[c.toLowerCase()] = m.nombre;
+    });
+    S.coloresMiembro = colores; S.dueñoColor = dueñoColor;
   }
   async function enviarCol(tipo, id, op, datos, msg) {
     try { await enviarRespuesta({ tipo, ensayo: id, respuesta: op, detalle: datos ? JSON.stringify(datos) : '' }); if (msg) toast(msg); }
@@ -2113,7 +2366,7 @@
       ensayadas: ['Ensayadas', 'Qué canciones se olvidan'],
       estadisticas: ['Asistencia', 'Quién viene más'],
       fechas: ['Fechas', nAbiertasFechas ? `${nAbiertasFechas} votación${nAbiertasFechas > 1 ? 'es' : ''} abierta${nAbiertasFechas > 1 ? 's' : ''}` : 'Votar días de ensayo'],
-      juegos: ['Juegos', (() => { const n = ((window.JUEGOS && JUEGOS.lista) || []).length; return `${n} arcades para practicar`; })()],
+      juegos: ['Juegos', (() => { const n = ((window.JUEGOS && JUEGOS.lista) || []).length; return `${n} juegos para practicar`; })()],
       afinador: ['Afinador', 'Guitarra y bajo'],
       metronomo: ['Metrónomo', 'Con tap tempo'],
       grabadora: ['Grabadora', grabando() ? 'Grabando…' : 'Graba el ensayo'],
@@ -2125,6 +2378,7 @@
       redes: ['Redes', porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente'],
       ficha: ['Ficha pública', 'Para salas y redes'],
       contactos: ['Contactos', `${S.contactos.length} contacto${S.contactos.length === 1 ? '' : 's'}`],
+      chat: ['Chat', (() => { const n = chatNoLeidos(), u = (S.chat || [])[(S.chat || []).length - 1]; return n ? `${n} sin leer` : u ? `${apodoDe(u.autor)}: ${String(u.texto).slice(0, 28)}` : 'Escribe a la banda'; })()],
       avisos: ['Tablón', `${S.avisos.length} aviso${S.avisos.length === 1 ? '' : 's'}`],
       votos: ['Votaciones', abiertas ? `${abiertas} abierta${abiertas > 1 ? 's' : ''}` : 'Ninguna abierta'],
       galeria: ['Galería', `${S.galeria.length} enlaces`],
@@ -2141,12 +2395,14 @@
       ['herr', 'Herramientas y juegos', 'Afinador, metrónomo, grabadora y juegos', ['juegos', 'afinador', 'metronomo', 'grabadora']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['bolos', 'Conciertos y difusión', 'Salas, redes, ficha y contactos', ['salas', 'redes', 'ficha', 'contactos']],
-      ['comun', 'Comunicación', 'Tablón, votaciones, fotos y Drive', ['avisos', 'votos', 'galeria', 'drive']],
+      ['comun', 'Comunicación', CHAT_ON ? 'Chat, tablón, votaciones, fotos y Drive' : 'Tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'avisos', 'votos', 'galeria', 'drive']],
       ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
     ];
     const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
     // Lo que necesita tu atención ahora
     const ahora = [];
+    const nChat = CHAT_ON ? chatNoLeidos() : 0;
+    if (nChat) ahora.push(['chat', (S.chat || []).some(m => m.t > chatVisto() && meMencionan(m)) ? '📣 Te han mencionado' : `💬 ${nChat} mensaje${nChat > 1 ? 's' : ''} nuevo${nChat > 1 ? 's' : ''}`]);
     if (yo && S.cuotaCfg && cuotasPendientes(yo).length) ahora.push(['cuotas', '💶 Cuota pendiente']);
     if (nAbiertasFechas) ahora.push(['fechas', `🗓️ Votar fechas (${nAbiertasFechas})`]);
     if (abiertas) ahora.push(['votos', `🗳️ ${abiertas} votación${abiertas > 1 ? 'es' : ''}`]);
@@ -2177,7 +2433,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -3089,6 +3345,14 @@
     const abiertas = (S.propuestas || []).filter(p => !p.cerrada);
     const votadas = abiertas.filter(p => ((S.votos || {})[p.id] || {})[nombre]).length;
     const entr = Object.values(S.entradas || {}).reduce((t, x) => t + (parseInt(x[nombre]?.respuesta, 10) || 0), 0);
+    const juegos = (window.JUEGOS && JUEGOS.lista) || [];
+    const misRec = juegos.map(j => recordsJuego(j.id).find(r => r.nombre === nombre)).filter(Boolean);
+    const camp = campeonesJuegos();
+    const coments = (S.comentarios || []).filter(c => c.autor === nombre).length;
+    const props = (S.propuestas || []).filter(p => p.por === nombre).length;
+    const mapaHecho = Object.values(S.mapas || {}).some(m => m.autor === nombre || m.porQuien === nombre);
+    const postsHechos = (S.posts || []).filter(p => p.estado === 'hecho' && (p.autor === nombre || p.porQuien === nombre)).length;
+    const concFue = S.data.eventos.filter(e => e.tipo === 'concierto' && e.fecha < hoy && ['si', 'tarde'].includes((((S.asis || {})[claveEv(e)] || {})[nombre] || {}).respuesta)).length;
     const L = [
       ['🎸', 'Primera práctica', 'Apunta tu primera práctica', prac.length > 0, 'pua', false],
       ['🔥', 'Racha de 3 días', 'Practica 3 días seguidos', rach >= 3, 'practica', false],
@@ -3102,15 +3366,67 @@
       ['🗳️', 'Voto responsable', 'Votar todas las propuestas abiertas', abiertas.length > 0 && votadas === abiertas.length, 'votos', false],
       ['🎟️', 'Vendedor', 'Vender 10 entradas', entr >= 10, 'entrada', false],
       ['📸', 'Con cara', 'Poner foto o icono de perfil', !!(S.fotos || {})[nombre], 'camara', false],
-      ['🎛️', 'Equipado', 'Rellenar tu equipo', !!(S.equipo || {})[nombre] && Object.keys((S.equipo || {})[nombre]).length > 1, 'equipo', false]
+      ['🎛️', 'Equipado', 'Rellenar tu equipo', !!(S.equipo || {})[nombre] && Object.keys((S.equipo || {})[nombre]).length > 1, 'equipo', false],
+      ['🎮', 'Jugón', 'Tener récord en todos los juegos', juegos.length && misRec.length === juegos.length, 'juegos', false],
+      ['🕹️', 'Nivel 10', 'Llegar al nivel 10 en un juego', misRec.some(r => r.nivel >= 10), 'juegos', true],
+      ['🥇', 'Rey del arcade', 'Ser 1º en la tabla general de juegos', camp.length > 1 && camp[0].nombre === nombre, 'trofeo', true],
+      ['💬', 'Opinador', 'Dejar 10 comentarios', coments >= 10, 'avisos', false],
+      ...(CHAT_ON ? [['🗨️', 'Parlanchín', 'Escribir 50 mensajes en el chat', (S.chat || []).filter(m => m.autor === nombre).length >= 50, 'chat', false]] : []),
+      ['💡', 'Cazacanciones', 'Proponer 3 canciones', props >= 3, 'votos', false],
+      ['🗺️', 'Cartógrafo', 'Hacer o editar el mapa de una canción', mapaHecho, 'ensayadas', false],
+      ['📣', 'Community manager', 'Publicar 5 cosas en redes', postsHechos >= 5, 'redes', false],
+      ['🎤', 'Primer bolo', 'Tocar en un concierto', concFue >= 1, 'entrada', false],
+      ['🌟', 'Veterano del escenario', 'Tocar en 5 conciertos', concFue >= 5, 'entrada', true]
     ];
     return L.map(([i, t, d, ok, k, oro]) => ({ i, t, d, ok: !!ok, k, oro }));
+  }
+  // Logros de toda la banda: se consiguen entre todos
+  function logrosBanda() {
+    const ms = (CFG.miembros || []).map(m => m.nombre);
+    const hoy = isoDay(new Date());
+    const pasados = S.data.eventos.filter(e => e.fecha < hoy);
+    const ensayos = pasados.filter(e => e.tipo !== 'concierto').length, conciertos = pasados.filter(e => e.tipo === 'concierto').length;
+    const fueron = (e) => ms.filter(n => ['si', 'tarde'].includes((((S.asis || {})[claveEv(e)] || {})[n] || {}).respuesta)).length;
+    const completo = ms.length > 1 && pasados.some(e => fueron(e) === ms.length);
+    const horas = Math.floor((S.practica || []).reduce((t, p) => t + p.min, 0) / 60);
+    const canc = S.data.canciones;
+    const todosSaben = canc.filter(c => ms.length && ms.every(n => ((S.progreso || {})[c.id] || {})[n]?.respuesta === 'sabe')).length;
+    const entr = Object.values(S.entradas || {}).reduce((t, x) => t + Object.values(x).reduce((u, r) => u + (parseInt(r.respuesta, 10) || 0), 0), 0);
+    const saldo = (S.caja || []).reduce((t, c) => t + (c.importe || 0), 0);
+    const posts = (S.posts || []).filter(p => p.estado === 'hecho').length;
+    const coments = (S.comentarios || []).length;
+    const juegos = (window.JUEGOS && JUEGOS.lista) || [];
+    const jugadores = new Set(juegos.flatMap(j => recordsJuego(j.id).map(r => r.nombre))).size;
+    const L = [
+      ['🎸', 'Arrancamos', 'Primer ensayo hecho', ensayos, 1, 'fechas', false],
+      ['🔟', 'Diez ensayos', '10 ensayos hechos', ensayos, 10, 'fechas', false],
+      ['💯', 'Cincuenta ensayos', '50 ensayos hechos', ensayos, 50, 'fechas', true],
+      ['🎤', 'Primer concierto', 'Tocar en directo por primera vez', conciertos, 1, 'entrada', false],
+      ['🌟', 'Banda de gira', '5 conciertos tocados', conciertos, 5, 'entrada', true],
+      ['🤝', 'Al completo', 'Un ensayo o concierto con todos', completo ? 1 : 0, 1, 'persona', false],
+      ['🎵', 'Repertorio', '10 canciones en el setlist', canc.length, 10, 'ensayadas', false],
+      ['📀', 'Para un disco', '20 canciones en el setlist', canc.length, 20, 'ensayadas', true],
+      ['✅', 'Todos a una', '5 canciones que se sabe toda la banda', todosSaben, 5, 'mitad', false],
+      ['⏱️', 'Cien horas', '100 horas de práctica entre todos', horas, 100, 'reloj', true],
+      ['🎟️', 'Sala llena', '50 entradas vendidas entre todos', entr, 50, 'entrada', false],
+      ['💰', 'Hucha sana', '100 € en la caja', Math.max(0, Math.floor(saldo)), 100, 'caja', false],
+      ['📣', 'En redes', '10 publicaciones hechas', posts, 10, 'redes', false],
+      ['💬', 'Mucho que contar', '100 comentarios entre todos', coments, 100, 'avisos', false],
+      ...(CHAT_ON ? [['🗨️', 'Grupo charlatán', '500 mensajes en el chat', (S.chat || []).length, 500, 'chat', false]] : []),
+      ['🎮', 'Banda arcade', 'Que todos tengan un récord en los juegos', jugadores, Math.max(1, ms.length), 'juegos', false]
+    ];
+    return L.map(([i, t, d, v, meta, k, oro]) => ({ i, t, d, v: Math.min(v, meta), meta, ok: v >= meta, k, oro }));
   }
   function seccionLogros() {
     const ms = CFG.miembros || [];
     const yo = S.perfil.nombre;
     const mios = yo ? logrosDe(yo) : [];
+    const banda = logrosBanda();
     return `<h1 class="h-title" style="margin:6px 0 4px">Logros</h1>
+      <div class="section-label"><span>De la banda</span><small>${banda.filter(l => l.ok).length}/${banda.length}</small></div>
+      <p class="hint" style="margin-top:0">Se consiguen entre todos.</p>
+      <div class="logros">${banda.map(l => `<div class="logro ${l.ok ? 'ok' : ''}"><span>${window.ARTE ? ARTE.medalla(l.k, l.ok, l.oro) : l.i}</span><b>${esc(l.t)}</b><small>${esc(l.d)}</small>
+        ${l.ok ? '' : `<span class="bar lg-bar"><i style="width:${l.v / l.meta * 100}%"></i></span><small>${l.v}/${l.meta}</small>`}</div>`).join('')}</div>
       ${yo ? `<div class="section-label"><span>Los tuyos</span><small>${mios.filter(l => l.ok).length}/${mios.length}</small></div>
         <div class="logros">${mios.map(l => `<div class="logro ${l.ok ? 'ok' : ''}"><span>${window.ARTE ? ARTE.medalla(l.k, l.ok, l.oro) : l.i}</span><b>${esc(l.t)}</b><small>${esc(l.d)}</small></div>`).join('')}</div>` : ''}
       <div class="section-label"><span>Ranking de la banda</span></div>
@@ -3120,13 +3436,15 @@
   function comprobarLogrosNuevos() {
     // Solo con los datos completos de la hoja (no con la copia guardada ni los de ejemplo)
     if (!S.perfil.nombre || S.origen !== 'sheets' || quienBloqueado()) return;
-    const todos = logrosDe(S.perfil.nombre);
+    const todos = [...logrosDe(S.perfil.nombre), ...logrosBanda().map(l => ({ ...l, t: '🎸 ' + l.t }))];
     const ahora = todos.filter(l => l.ok).map(l => l.t);
     // Lista de logros ya enseñados a esta persona en este móvil: solo crece, nunca se borra,
     // así un logro que desaparece un momento (datos a medio cargar, racha…) no se repite.
     const k = 'logrosVistos:' + S.perfil.nombre;
     const vistos = store.get(k, null);
     if (!vistos) { store.set(k, ahora); return; }        // primera vez: no celebra lo que ya tenía
+    // Al estrenar logros nuevos (v2: juegos, banda…) no se celebra de golpe lo que ya estaba conseguido
+    if (store.get('logrosVer:' + S.perfil.nombre, 1) < 2) { store.set('logrosVer:' + S.perfil.nombre, 2); store.set(k, [...new Set([...vistos, ...ahora])]); return; }
     const nuevos = ahora.filter(t => !vistos.includes(t));
     if (!nuevos.length) return;
     store.set(k, [...vistos, ...nuevos]);
@@ -3180,6 +3498,20 @@
     store.set('bloqueoEventos', Date.now() + 6 * 60000);
   }
 
+  async function guardarMiembro(op, nombre, m) {
+    if (S.guardando) return;
+    try {
+      const f = await firmaMaestra();
+      S.guardando = true;
+      setSesion(ADMIN(), f.av, true);
+      await enviarRespuesta({ tipo: 'miembro', ensayo: nombre, respuesta: op, detalle: JSON.stringify({ m: op === 'del' ? {} : m, ...f }) });
+      S.mbEdit = null;
+      procesarRespuestas();
+      toast(op === 'add' ? `${nombre} añadido a la banda 🎸` : op === 'del' ? `${nombre} ya no está en la banda` : 'Cambios guardados');
+    } catch (e) { if (e && e.message !== 'cancelado') toast('No se pudo guardar: ' + (e.message || e)); }
+    S.guardando = false; renderPanel(true); render();
+  }
+
   async function guardarEvento(accion, ev, orig) {
     if (S.guardando) return;
     try {
@@ -3230,6 +3562,110 @@
         <button class="btn" data-act="guardar-ev">${S.guardando ? 'Guardando…' : 'Guardar'}</button>
       </form>
     </div>`;
+  }
+
+  /* ================= Notificaciones push (servidor: Apps Script + Firebase) =================
+     Cada móvil se apunta en la hoja con una fila «push» (su token y qué quiere recibir).
+     Cuando llega una respuesta nueva al formulario, el Apps Script de la hoja decide a quién avisar. */
+  const PUSH = () => CFG.push || {};
+  const pushListo = () => isNative ? !!PUSH().android : !!(PUSH().firebase && PUSH().vapidKey);
+  const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const instaladaWeb = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  function idDispositivo() { let id = store.get('pushDisp', ''); if (!id) { id = 'd:' + nuevoId(); store.set('pushDisp', id); } return id; }
+  function estadoPush() {
+    if (!pushListo()) return 'sin-servidor';
+    if (!isNative && esIOS() && !instaladaWeb()) return 'ios-instalar';
+    if (!isNative && !('PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window)) return 'no-soporta';
+    return store.get('pushToken', '') && store.get('pushNombre', '') === S.perfil.nombre ? 'activo' : 'apagado';
+  }
+  let pushOyentes = false;
+  async function tokenAndroid(pedir) {
+    const PN = plugin('PushNotifications'); if (!PN) throw new Error('falta el módulo de notificaciones (actualiza la app)');
+    let perm = await PN.checkPermissions();
+    if (perm.receive !== 'granted') { if (!pedir) return null; perm = await PN.requestPermissions(); }
+    if (perm.receive !== 'granted') throw new Error('sin permiso para notificaciones');
+    try { await PN.createChannel({ id: 'resakon', name: 'Resakon', description: 'Chat y avisos de la banda', importance: 5, visibility: 1, vibration: true }); } catch { /* ya existe */ }
+    oyentesPush();
+    return await new Promise((ok, ko) => {
+      const t = setTimeout(() => ko(new Error('Firebase no responde')), 20000);
+      PN.addListener('registration', (r) => { clearTimeout(t); ok(r.value); });
+      PN.addListener('registrationError', (e) => { clearTimeout(t); ko(new Error(e.error || 'error al registrar')); });
+      PN.register();
+    });
+  }
+  let fbMensajes = null;
+  async function tokenWeb(pedir) {
+    if (Notification.permission !== 'granted') { if (!pedir) return null; if (await Notification.requestPermission() !== 'granted') throw new Error('sin permiso para notificaciones'); }
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const V = '10.12.2';
+    const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+    const { getMessaging, getToken } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-messaging.js`);
+    fbMensajes = fbMensajes || getMessaging(initializeApp(PUSH().firebase));
+    oyentesPush();
+    return await getToken(fbMensajes, { vapidKey: PUSH().vapidKey, serviceWorkerRegistration: reg });
+  }
+  // Apunta este móvil (o lo quita) en la hoja para que el servidor sepa a quién avisar
+  async function activarPush(pedir) {
+    const yo = S.perfil.nombre;
+    if (!yo || !respuestasOK() || !pushListo() || S.perfil.push === false) return;
+    if (estadoPush() === 'ios-instalar' || estadoPush() === 'no-soporta') return;
+    try {
+      const token = isNative ? await tokenAndroid(pedir) : await tokenWeb(pedir);
+      if (!token) return;
+      const prefs = S.perfil.pushChat || 'todo';
+      const firma = [token, yo, prefs].join('|');
+      if (store.get('pushFirma', '') !== firma) {
+        await enviarRespuesta({ tipo: 'push', ensayo: idDispositivo(), respuesta: 'add', detalle: JSON.stringify({ token, plat: isNative ? 'android' : 'web', chat: prefs }) });
+        store.set('pushFirma', firma);
+      }
+      store.set('pushToken', token); store.set('pushNombre', yo);
+      if (pedir) toast('🔔 Notificaciones activadas en este móvil');
+    } catch (e) {
+      if (pedir) { toast('No se pudieron activar: ' + e.message); S.perfil.push = false; guardarPerfil(); }
+      console.warn('push', e);
+    }
+    render();
+  }
+  async function desactivarPush() {
+    S.perfil.push = false; guardarPerfil();
+    try { if (store.get('pushToken', '')) await enviarRespuesta({ tipo: 'push', ensayo: idDispositivo(), respuesta: 'del', detalle: '' }); } catch { /* se reintenta solo */ }
+    store.set('pushToken', ''); store.set('pushFirma', '');
+    toast('🔕 Notificaciones desactivadas en este móvil'); render();
+  }
+  function abrirDesdeAviso(data) {
+    const sec = data && (data.sec || (data.data && data.data.sec));
+    if (!sec) return;
+    if (urlsOK()) actualizarChat();
+    if (sec === 'chat' || /^[a-z]+$/.test(sec)) { S.view = 'banda'; abrirDetalle('seccion', sec); }
+  }
+  function oyentesPush() {
+    if (pushOyentes) return; pushOyentes = true;
+    const PN = plugin('PushNotifications');
+    if (isNative && PN) {
+      // Con la app abierta Android no enseña la notificación: se avisa dentro de la app
+      PN.addListener('pushNotificationReceived', (n) => { if (!enChat()) toast(`${n.title || 'Resakon'}: ${String(n.body || '').slice(0, 80)}`); actualizarChat(); });
+      PN.addListener('pushNotificationActionPerformed', (a) => abrirDesdeAviso(a && a.notification && a.notification.data));
+    }
+  }
+  if (!isNative && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (d.tipo === 'push') { if (!enChat()) toast(`${d.titulo || 'Resakon'}: ${String(d.cuerpo || '').slice(0, 80)}`); actualizarChat(); }
+      if (d.tipo === 'abrir') abrirDesdeAviso(d);
+    });
+  }
+  function bloquePush() {
+    const st = estadoPush(), on = S.perfil.push !== false && st === 'activo';
+    const pref = S.perfil.pushChat || 'todo';
+    const txt = {
+      'sin-servidor': 'Falta conectar el servidor de notificaciones (lo configura Samuel una vez).',
+      'ios-instalar': 'En iPhone primero hay que añadir la web a la pantalla de inicio (Safari → Compartir → «Añadir a pantalla de inicio») y abrirla desde ese icono.',
+      'no-soporta': 'Este navegador no admite notificaciones.'
+    }[st];
+    return `<div class="row"><div class="rt">Notificaciones${CHAT_ON ? ' del chat y la banda' : ' de la banda'}<small>${txt ? esc(txt) : on ? 'Te llegan aunque la app esté cerrada' : CHAT_ON ? 'Mensajes, menciones, cambios del calendario y propuestas' : 'Cambios del calendario y propuestas de canciones'}</small></div>
+        ${txt ? '' : `<button class="switch ${on ? 'on' : ''}" data-act="push" aria-label="Notificaciones"></button>`}</div>
+      ${on && CHAT_ON ? `<div class="seg" style="margin-top:6px">${[['todo', 'Todo el chat'], ['menciones', 'Solo si me mencionan'], ['nada', 'Sin chat']].map(([k, l]) => `<button class="${pref === k ? 'on' : ''}" data-pushchat="${k}">${l}</button>`).join('')}</div>` : ''}`;
   }
 
   /* ---------------- Avisos (notificaciones locales) ---------------- */
@@ -3533,14 +3969,16 @@
       <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
         <button class="switch ${S.perfil.avisos ? 'on' : ''}" data-act="avisos" aria-label="Recordatorios"></button></div>
       ${isNative ? '' : '<p class="hint">Los recordatorios solo funcionan en la app instalada (APK).</p>'}
+      ${bloquePush()}
       <div class="section-label"><span>Apariencia</span></div>
       <div class="seg">
         ${[['claro', 'Modo claro'], ['noche', 'Modo noche'], ['auto', 'Automático']].map(([k, l]) => `<button class="${S.tema === k ? 'on' : ''}" data-tema="${k}">${l}</button>`).join('')}
       </div>
       <p class="hint">«Automático» sigue el modo claro u oscuro de tu móvil.</p>
       ${S.perfil.nombre ? `<div class="section-label"><span>Tu color en la banda</span></div>
-      <div class="colores-m">${COLORES_MIEMBRO.map(c => `<button class="cm ${colorMiembro(S.perfil.nombre) === c ? 'on' : ''}" style="background:${c}" data-colorm="${c}" aria-label="Color ${c}"></button>`).join('')}</div>
-      <p class="hint">Sale en tu avatar, en el historial y en las estadísticas. Lo ve toda la banda.</p>` : ''}
+      <div class="colores-m">${COLORES_MIEMBRO.map(c => { const d = (S.dueñoColor || {})[c.toLowerCase()], otro = d && d !== S.perfil.nombre;
+        return `<button class="cm ${colorMiembro(S.perfil.nombre).toLowerCase() === c.toLowerCase() ? 'on' : ''} ${otro ? 'cogido' : ''}" style="background:${c}" ${otro ? `disabled title="Es el color de ${esc(apodoDe(d))}"` : `data-colorm="${c}"`} aria-label="${otro ? 'Color de ' + esc(apodoDe(d)) : 'Color ' + c}">${otro ? `<span>${esc(apodoDe(d).slice(0, 1).toUpperCase())}</span>` : ''}</button>`; }).join('')}</div>
+      <p class="hint">Cada uno tiene un color distinto: los que llevan una letra ya son de otro. Sale en tu avatar, en el chat, en el historial y en las estadísticas.</p>` : ''}
       <div class="section-label"><span>Estilo completo</span></div>
       <div class="estilos">${Object.entries(ESTILOS).map(([k, e]) => `<button class="estilo-op ${(S.estilo || 'normal') === k ? 'on' : ''}" data-estilo="${k}"><span class="es-m es-${k}">${e.e}</span><small>${esc(e.n)}</small></button>`).join('')}</div>
       <p class="hint">Cambia todo de golpe: letra, fondo, iconos, colores y la forma de las tarjetas. Luego puedes retocar cada cosa por separado aquí debajo.</p>
@@ -3741,7 +4179,7 @@
     aventura: { n: 'Aventura', e: '🗡️', letra: 'clasica', patron: 'pergamino', iconos: 'plano', color: 'arena', tema: 'claro' },
     juego: { n: 'Juego', e: '🎮', letra: 'rock', patron: 'confeti', iconos: 'degradado', color: 'cielo', tema: 'claro' }
   };
-  const ESTILOS_ICO = { degradado: 'Degradado', plano: 'Plano', contorno: 'Contorno', neon: 'Neón', pegatina: 'Pegatina', emoji: 'Emoji' };
+  const ESTILOS_ICO = { degradado: 'Degradado', plano: 'Plano', contorno: 'Contorno', neon: 'Neón', pegatina: 'Pegatina', emoji: 'Emoji', duotono: 'Duotono', boceto: 'Boceto', grueso: 'Grueso', cristal: 'Cristal', pixel: 'Píxel', insignia: 'Insignia' };
   function eventoTemporada() {
     const h = new Date(), m = h.getMonth() + 1, d = h.getDate();
     const hoy = isoDay(h);
@@ -3889,6 +4327,7 @@
     document.querySelector('.tabs').style.display = '';
     main.innerHTML = S.view === 'calendario' ? vistaCalendario() : S.view === 'perfil' ? vistaPerfil() : (S.view === 'banda' || S.view === 'equipo') ? vistaBanda() : vistaSetlist();
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.view === (S.view === 'equipo' ? 'banda' : S.view)));
+    badgeChat();
     renderPanel();
   }
 
@@ -3906,7 +4345,14 @@
       if (window.JUEGOS) JUEGOS.abrir(det.id, document.getElementById('juego-zona'), {
         record: (recordsJuego(det.id).find(r => r.nombre === yo) || {}).pts || store.get('record:' + det.id, 0),
         clave: S.perfil.inst === 'bajo' ? 'fa' : 'sol',
-        onFin: (pts, nuevo) => { if (nuevo && pts > 0) { store.set('record:' + det.id, pts); if (yo && respuestasOK()) enviarRespuesta({ tipo: 'juego', ensayo: det.id, respuesta: String(pts) }).catch(() => {}); } }
+        nivelHoja: (recordsJuego(det.id).find(r => r.nombre === yo) || {}).nivel || 1,
+        onFin: (pts, nuevo, nivel, desbloquea) => {
+          if (nuevo && pts > 0) store.set('record:' + det.id, pts);
+          // Se guarda en la hoja cuando hay récord nuevo o se llega a un nivel nuevo
+          const mio = recordsJuego(det.id).find(r => r.nombre === yo) || { pts: 0, nivel: 1 };
+          if (pts > 0 && (nuevo || desbloquea || nivel > mio.nivel) && yo && respuestasOK())
+            enviarRespuesta({ tipo: 'juego', ensayo: det.id, respuesta: String(Math.max(pts, mio.pts)), detalle: JSON.stringify({ nivel: Math.max(nivel || 1, mio.nivel), partida: pts }) }).catch(() => {});
+        }
       });
       return;
     }
@@ -3952,9 +4398,11 @@
       const key = 'sec' + det.id;
       const mismo = p.classList.contains('open') && p.dataset.key === key;
       if (mismo && (det.id === 'afinador' || det.id === 'metronomo' || det.id === 'grabadora')) return;   // no cortar el audio
+      if (mismo && det.id === 'chat') { bajarChat(); return; }          // no borrar lo que estás escribiendo
       const top = p.scrollTop;
       p.innerHTML = seccionHTML(det.id); p.dataset.key = key;
       p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); p.scrollTop = mismo ? top : 0;
+      if (det.id === 'chat') { requestAnimationFrame(() => { p.scrollTop = p.scrollHeight; }); actualizarChat(); }
       return;
     }
     if (det && det.tipo === 'equipo') {
@@ -4010,7 +4458,7 @@
     if (ev.target.id === 'modal') { ev.target.classList.remove('open'); return; }
     const zona = ev.target.closest('.esc-cancion');
     if (zona && !ev.target.closest('button') && !zona.querySelector('.esc-letra')) { const e = evento(Esc.ev); const n = e ? (e.canciones.length || S.data.canciones.length) : 0; if (Esc.i < n) { Esc.i++; pintarEscenario(); } return; }
-    const el = ev.target.closest('button, [data-url], [data-caja]');
+    const el = ev.target.closest('button, [data-url], [data-caja], [data-cmsg]');
     if (!el) return;
     const d = el.dataset;
 
@@ -4058,6 +4506,15 @@
     if (d.quitarclave) { quitarClave(d.quitarclave); return; }
     if (d.caja) { if (esAdmin()) editorCaja(d.caja); return; }
     if (d.juego) { abrirDetalle('juego', d.juego); return; }
+    if (d.pushchat) { S.perfil.pushChat = d.pushchat; guardarPerfil(); activarPush(false); render(); return; }
+    if (d.mbedit) { S.mbEdit = d.mbedit; renderPanel(true); return; }
+    if (d.mbdel) { if (d.mbdel !== ADMIN() && confirm(`¿Quitar a ${d.mbdel} de la banda?\n\nDejará de salir en la app. Sus asistencias, votos y demás se quedan guardados y puedes volver a añadirlo cuando quieras.`)) guardarMiembro('del', d.mbdel, {}); return; }
+    if (d.jgtab) { S.jgTab = d.jgtab; renderPanel(true); return; }
+    if (d.cmsg) { if (window.getSelection && String(window.getSelection()).length) return; S.chatSel = S.chatSel === d.cmsg ? null : d.cmsg; bajarChat(); return; }
+    if (d.creac) { const [id, e] = d.creac.split('|'); const mia = ((S.reacciones || {})[id] || {})[S.perfil.nombre]; S.chatSel = null; if (!S.perfil.nombre || !respuestasOK()) return; enviarCol('reac', id, mia === e ? 'del' : 'add', { e }); return; }
+    if (d.cresp) { S.chatResp = d.cresp; S.chatSel = null; bajarChat(); const ta = document.getElementById('chat-txt'); if (ta) ta.focus(); return; }
+    if (d.ccopiar) { const m = (S.chat || []).find(x => x.id === d.ccopiar); S.chatSel = null; bajarChat(); if (m && navigator.clipboard) navigator.clipboard.writeText(m.texto).then(() => toast('Copiado'), () => {}); return; }
+    if (d.cdel) { if (confirm('¿Borrar este mensaje para todos?')) { S.chatSel = null; enviarCol('chat', d.cdel, 'del'); } return; }
     if (d.mezcla) { abrirDetalle('mezcla', d.mezcla); return; }
     if (d.pistasEd) { editorPistas(d.pistasEd); return; }
     if (d.mz) { accionMezcla(d.mz); return; }
@@ -4131,7 +4588,7 @@
     if (d.dinst) { S.instDetalle = d.dinst; renderPanel(); return; }
     if (d.inst) { S.perfil.inst = d.inst; guardarPerfil(); render(); return; }
     if (d.tema) { S.tema = d.tema; store.set('tema', S.tema); aplicarTema(); render(); return; }
-    if (d.colorm) { enviarRespuesta({ tipo: 'color', respuesta: d.colorm }).then(() => toast('Tu color está guardado')).catch(e => toast('No se pudo: ' + e.message)).finally(render); render(); return; }
+    if (d.colorm) { const dd = (S.dueñoColor || {})[d.colorm.toLowerCase()]; if (dd && dd !== S.perfil.nombre) { toast('Ese color ya es de ' + apodoDe(dd)); return; } (S.coloresMiembro = S.coloresMiembro || {})[S.perfil.nombre] = d.colorm.toLowerCase(); enviarRespuesta({ tipo: 'color', respuesta: d.colorm }).then(() => toast('Tu color está guardado')).catch(e => toast('No se pudo: ' + e.message)).finally(render); render(); return; }
     if (d.estilo && ESTILOS[d.estilo]) {
       const e = ESTILOS[d.estilo];
       S.estilo = d.estilo; S.letraTipo = e.letra; S.patron = e.patron; S.estiloIco = e.iconos; S.color = e.color;
@@ -4234,6 +4691,21 @@
       case 'yt-ira': try { Prac.player.seekTo(Prac.a || 0, true); Prac.player.playVideo(); } catch { /* nada */ } break;
       case 'yt-play': try { Prac.player.getPlayerState() === 1 ? Prac.player.pauseVideo() : Prac.player.playVideo(); } catch { /* nada */ } break;
       case 'cerrar-modal': document.getElementById('modal').classList.remove('open'); break;
+      case 'chat-enviar': enviarChat(); break;
+      case 'mb-nuevo': S.mbEdit = ''; renderPanel(true); setTimeout(() => { const i = document.getElementById('mb-nombre'); if (i) i.focus(); }, 50); break;
+      case 'mb-cancelar': S.mbEdit = null; renderPanel(true); break;
+      case 'mb-guardar': {
+        const ed = S.mbEdit ? (CFG.miembros || []).find(m => m.nombre === S.mbEdit) : null;
+        const val = (id) => (document.getElementById(id) || {}).value || '';
+        const nombre = ed ? ed.nombre : val('mb-nombre').trim().replace(/\s+/g, ' ');
+        if (!nombre) { toast('Escribe el nombre'); break; }
+        if (!ed && nombre.length < 2) { toast('El nombre es muy corto'); break; }
+        if (!ed && (CFG.miembros || []).some(m => norm(m.nombre) === norm(nombre) || norm(m.apodo || '') === norm(nombre))) { toast('Ya hay alguien con ese nombre'); break; }
+        if (/[<>"|]/.test(nombre)) { toast('El nombre no puede llevar < > " |'); break; }
+        guardarMiembro(ed ? 'edit' : 'add', nombre, { apodo: val('mb-apodo').trim(), inst: val('mb-inst'), rol: val('mb-rol').trim() });
+        break;
+      }
+      case 'chat-resp-x': S.chatResp = null; bajarChat(); break;
       case 'plan-editar': { const e = S.detalle && evento(S.detalle.id); if (!e) break; S.editPlan = { ev: e.id, bloques: (planDe(e) || planPropuesto(e)).map(b => ({ ...b })) }; abrirDetalle('plan', e.id); break; }
       case 'plan-mas': leerEditorPlan(); S.editPlan.bloques.push({ t: '', m: 10 }); renderPanel(); break;
       case 'plan-propuesta': { const e = evento(S.editPlan.ev); if (e) { S.editPlan.bloques = planPropuesto(e); renderPanel(); } break; }
@@ -4402,6 +4874,10 @@
         try { localStorage.removeItem('resakon:fondo'); } catch { /* nada */ }
         BD.del('fondo').catch(() => {}); if (fondoURL && fondoURL.startsWith('blob:')) URL.revokeObjectURL(fondoURL); fondoURL = null; store.set('hayFondo', false);
         aplicarFondo(); render(); toast('Fondo quitado'); break;
+      case 'push':
+        if (estadoPush() === 'activo' && S.perfil.push !== false) desactivarPush();
+        else { S.perfil.push = true; guardarPerfil(); activarPush(true); }
+        break;
       case 'avisos':
         S.perfil.avisos = !S.perfil.avisos; guardarPerfil(); render();
         programarAvisos(true);
@@ -4465,6 +4941,8 @@
   render();
   cargar(false);
   setTimeout(comprobarVersion, 3000);
+  setTimeout(() => { if (S.perfil.push) activarPush(false); else if (isNative && pushListo()) oyentesPush(); }, 4000);
+  { const m = location.hash.match(/sec=(\w+)/); if (m) { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => abrirDesdeAviso({ sec: m[1] }), 800); } }
 
   // Ganchos para pruebas
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

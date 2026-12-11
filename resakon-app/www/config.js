@@ -66,6 +66,17 @@ window.RESAKON_CONFIG = {
     { nombre: 'Samuel', inst: 'bajo',     rol: 'Bajo' }
   ],
 
+  // Chat de la banda: apagado por ahora. Pon true para volver a activarlo.
+  chat: false,
+
+  // Notificaciones push (servidor de Apps Script + Firebase). Ver GUIA.md → «Servidor de notificaciones».
+  // Estos datos NO son secretos: Firebase los hace públicos a propósito.
+  push: {
+    android: false,          // ponlo en true cuando hayas creado el Secret GOOGLE_SERVICES_JSON en GitHub
+    firebase: null,          // pega aquí el objeto firebaseConfig de la app web de Firebase: { apiKey: '…', authDomain: '…', projectId: '…', messagingSenderId: '…', appId: '…' }
+    vapidKey: ''             // Cloud Messaging → Certificados push web → par de claves (la clave pública)
+  },
+
   // Hora del aviso la víspera de cada ensayo/concierto (formato 24 h)
   horaAvisoVispera: '20:00'
 };

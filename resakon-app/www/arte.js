@@ -18,6 +18,7 @@
     galeria: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
     drive: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     ficha: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.5c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4M14.5 10h4M14.5 13.5h3"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
     avisos: '<path d="M3 10v4h3l7 4V6l-7 4z"/><path d="M16 9a3.5 3.5 0 0 1 0 6M18.5 6.5a7 7 0 0 1 0 11"/>',
     afinador: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.4"/><path d="M12 8.5V10M6 11l1 1M18 11l-1 1"/>',
     grabadora: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
@@ -41,11 +42,11 @@
     entrada: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="1.5 2"/>',
     camara: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>'
   };
-  const EMOJI = { equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
+  const EMOJI = { chat: '💬', equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
   // sinEmoji: para las muestras del selector, que siempre dibujan el icono de línea
   const ico = (n, sinEmoji) => (!sinEmoji && document.documentElement.dataset.iconos === 'emoji')
     ? `<span class="ico-e" aria-hidden="true">${EMOJI[n] || '🎵'}</span>`
-    : `<svg class="ico-l" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ICO.logros}</svg>`;
+    : `<svg class="ico-l" viewBox="0 0 24 24" aria-hidden="true"><g class="ico-sombra">${ICO[n] || ICO.logros}</g><g class="ico-trazo">${ICO[n] || ICO.logros}</g></svg>`;
 
   /* ---------- Ilustraciones (160×120) ---------- */
   const BLOB = '<path class="b" d="M84 8c34 2 64 22 62 54s-30 52-66 50S12 92 14 60 46 6 84 8z"/>';
@@ -435,7 +436,14 @@
     if (localStorage.getItem(k) === hoy) return;
     localStorage.setItem(k, hoy); setTimeout(() => { confeti(200); sonido('acorde'); }, 1400);
   }
+  function defsSvg() {
+    if (document.getElementById('rsk-defs')) return;
+    document.body.insertAdjacentHTML('beforeend', `<svg id="rsk-defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <filter id="rsk-boceto" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="3" result="r"/><feDisplacementMap in="SourceGraphic" in2="r" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter>
+    </defs></svg>`);
+  }
   function iniciar() {
+    defsSvg();
     quitarSplash();
     setTimeout(fiestaConcierto, 3000);
     const mo = new MutationObserver(programar);
