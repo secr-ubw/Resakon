@@ -2558,7 +2558,8 @@
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
-  function pararHerramientas() { if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); if (typeof cerrarPractica === 'function') cerrarPractica(); if (typeof cerrarPlan === 'function') cerrarPlan(); if (typeof cerrarMezcla === 'function') cerrarMezcla(); if (window.JUEGOS) JUEGOS.parar(); }
+  function pararHerramientas() {
+    try { batParar(); } catch { /* nada */ } if (Metro.on) Metro.stop(); if (Tuner.on) Tuner.stop(); if (typeof pararLetra === 'function') pararLetra(); if (typeof cerrarEscenario === 'function') cerrarEscenario(); if (typeof cerrarPractica === 'function') cerrarPractica(); if (typeof cerrarPlan === 'function') cerrarPlan(); if (typeof cerrarMezcla === 'function') cerrarMezcla(); if (window.JUEGOS) JUEGOS.parar(); }
 
   /* ================= TANDA 3: setlist, letras, práctica, grabadora, estadísticas, tareas, rider, novedades ================= */
   const esAdmin = () => !!S.perfil.nombre && S.perfil.nombre === (CFG.admin || 'Samuel');
@@ -2999,6 +3000,7 @@
   document.addEventListener('input', (e) => {
     if (e.target.id === 'set-min' && S.editSet) { S.editSet.min = Math.max(0, parseInt(e.target.value, 10) || 0); store.set('setMin:' + S.editSet.ev, S.editSet.min); const r = document.getElementById('set-resumen'); if (r) r.innerHTML = resumenEditor(); }
   });
+  document.addEventListener('input', (e) => { if (e.target.id === 'bat-bpm') { Bat.bpm = +e.target.value; const v = document.getElementById('bat-bpm-v'); if (v) v.textContent = Bat.bpm; } });
   document.addEventListener('input', (e) => { if (e.target.id === 'tr-in') { S.trTexto = e.target.value; refrescarTransporte(); } });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'tr-de' || e.target.id === 'tr-a') {
@@ -3555,6 +3557,10 @@
     if (opE) add(forma(opE, fE2), fE2 ? `Cejilla en el ${fE2} (forma de Mi)` : 'Forma de Mi', cejE(fE2));
     if (opA) add(forma(opA, fA2), fA2 ? `Cejilla en el ${fA2} (forma de La)` : 'Forma de La', cejA(fA2));
     if (!out.length) add(posicionGuitarra(a), 'Posición');
+    if (a.bajo >= 0 && a.bajo !== a.raiz) {
+      const v = voicingGuitarra([...new Set((INTERVALOS[a.q] || INTERVALOS['']).filter(i => i < 12).map(i => (a.raiz + i) % 12))].concat(a.bajo).filter((x, i, l) => l.indexOf(x) === i), a.bajo);
+      if (v) { out.unshift({ pos: v, nombre: `Con ${NOTAS_S[a.bajo]} en el bajo` }); }
+    }
     return out;
   }
   function svgGuitarraCej(p) {
@@ -3616,7 +3622,7 @@
     const inst = S.perfil.inst, pos = posicionesGuitarra(a);
     const nom = NOTAS_S[a.raiz] + a.q + (a.bajo >= 0 ? '/' + NOTAS_S[a.bajo] : '');
     return `<p class="ac-lat">${esc(nombreLatino(a.raiz, a.q))}${a.bajo >= 0 ? ' con ' + esc(NOTAS_ES[NOTAS_S[a.bajo]]) + ' en el bajo' : ''}</p>
-      <div class="ac-notas">${ints.map(i => `<span><b>${esc(NOTAS_S[(a.raiz + i) % 12])}</b><small>${esc(NOTAS_ES[NOTAS_S[(a.raiz + i) % 12]])} · ${NOMBRE_INT[i]}</small></span>`).join('')}</div>
+      <div class="ac-notas">${ints.map(i => { const n = notaDeIntervalo(a.raiz, i); return `<span><b>${esc(n)}</b><small>${esc(n.length > 1 && n[1] === 'b' ? NOTAS_ES[n[0]] + 'b' : NOTAS_ES[n])} · ${NOMBRE_INT[i]}</small></span>`; }).join('')}</div>
       <p class="hint" style="margin:6px 0 10px">${esc(t[3])} Fórmula: ${ints.map(i => NOMBRE_INT_LARGO[i]).join(' + ')}.</p>
       <div class="ac-oir"><button class="btn" data-acsonar="${esc(nom)}|guitarra">▶ Guitarra</button><button class="btn sec" data-acsonar="${esc(nom)}|piano">▶ Piano</button><button class="btn sec" data-acsonar="${esc(nom)}|arpegio">▶ Nota a nota</button></div>
       <div class="diags ${inst === 'bajo' ? 'bajo-primero' : inst === 'teclado' ? 'piano-primero' : ''}">
@@ -3625,6 +3631,282 @@
         <div class="dg-b"><small>Bajo: la raíz rellena, las demás notas del acorde en círculo</small>${svgBajo(a.bajo >= 0 ? [...pc, a.bajo] : pc, a.bajo >= 0 ? a.bajo : a.raiz)}</div>
       </div>`;
   }
+  /* ---------- Inversiones ---------- */
+  // Busca en la guitarra una postura que tenga la nota pedida en el bajo (cuerda más grave que suena)
+  function voicingGuitarra(pcs, bajo) {
+    const set = new Set(pcs), imprescindibles = pcs.length >= 4 ? pcs.filter((p, i) => i !== 2) : pcs;   // en cuatriadas se puede quitar la 5.ª
+    let mejor = null, mejorP = -1e9;
+    for (let b = 0; b <= 10; b++) {
+      const ops = CUERDAS_MIDI.map(m => { const o = [-1]; if (set.has(m % 12)) o.push(0); for (let f = Math.max(1, b); f <= b + 3; f++) if (set.has((m + f) % 12)) o.push(f); return o; });
+      const rec = (i, pos) => {
+        if (i === 6) {
+          const sue = pos.map((f, k) => f < 0 ? null : (CUERDAS_MIDI[k] + f) % 12);
+          const k0 = sue.findIndex(x => x !== null); if (k0 < 0 || sue[k0] !== bajo) return;
+          const suenan = sue.filter(x => x !== null); if (suenan.length < 3) return;
+          if (!imprescindibles.every(p => suenan.includes(p))) return;
+          const huecos = pos.slice(k0).filter(f => f < 0).length; if (huecos > 1) return;
+          const dedos = pos.filter(f => f > 0); if (new Set(dedos).size > 4 || dedos.length > 4 && new Set(dedos).size > 3) return;
+          const p = suenan.length * 3 - huecos * 4 - b * 1.2 - (Math.max(0, ...dedos) - Math.min(99, ...dedos.length ? dedos : [0])) * 0.5 + pos.filter(f => f === 0).length * 0.4;
+          if (p > mejorP) { mejorP = p; mejor = pos.slice(); }
+          return;
+        }
+        for (const f of ops[i]) { pos.push(f); rec(i + 1, pos); pos.pop(); }
+      };
+      rec(0, []);
+    }
+    return mejor;
+  }
+  // Nota de un acorde escrita como toca: la ♭3 de C es Eb (no D#) y la ♭7 es Bb (no A#)
+  const notaDeIntervalo = (raiz, i) => { const pc = (raiz + i) % 12; return [3, 6, 8, 10].includes(i) && [1, 3, 6, 8, 10].includes(pc) && ![1, 3, 6, 8, 10].includes(raiz) ? ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'][pc] : NOTAS_S[pc]; };
+  const NOMBRE_INV = ['Estado fundamental', '1.ª inversión', '2.ª inversión', '3.ª inversión'];
+  const QUE_BAJO = { 0: 'la raíz', 3: 'la tercera', 4: 'la tercera', 6: 'la quinta', 7: 'la quinta', 8: 'la quinta', 9: 'la sexta', 10: 'la séptima', 11: 'la séptima', 2: 'la segunda', 5: 'la cuarta' };
+  function inversionesDe(a) {
+    const ints = [...new Set((INTERVALOS[a.q] || INTERVALOS['']).filter(i => i < 12))].slice(0, 4);
+    if (ints.length < 3) return [];
+    return ints.map((iBajo, k) => {
+      const rot = [...ints.slice(k), ...ints.slice(0, k)];
+      const bajo = (a.raiz + iBajo) % 12;
+      const notas = []; let prev = -1;
+      rot.forEach(i => { let n = (a.raiz + i) % 12; while (n <= prev) n += 12; notas.push(n); prev = n; });
+      const nombre = NOTAS_S[a.raiz] + a.q + (k ? '/' + notaDeIntervalo(a.raiz, iBajo) : '');
+      const nombresNotas = rot.map(i => notaDeIntervalo(a.raiz, i));
+      const g = voicingGuitarra(ints.map(i => (a.raiz + i) % 12), bajo);
+      return { k, nombre, bajo, notas, iBajo, g, nombresNotas };
+    });
+  }
+  function bloqueInversiones(a) {
+    const inv = inversionesDe(a); if (!inv.length) return '';
+    return `<div class="section-label" style="margin-top:16px"><span>Inversiones</span><small>${inv.length}</small></div>
+      <p class="hint" style="margin-top:0">Son el mismo acorde con otra nota abajo del todo (en el bajo). Suenan parecido pero cambia el «suelo» del acorde. Se escriben con barra: <b>${esc(inv[1].nombre)}</b> = ${esc(NOTAS_S[a.raiz] + a.q)} con ${esc(inv[1].nombresNotas[0])} en el bajo.</p>
+      <div class="ac-invs">${inv.map(v => `<div class="ac-inv">
+        <div class="ac-inv-cab"><div><b>${esc(v.nombre)}</b><small>${NOMBRE_INV[v.k]} · ${esc(QUE_BAJO[v.iBajo] || 'otra nota')} en el bajo</small></div>
+          <button class="icon-btn" data-acinv="${v.notas.join(',')}" aria-label="Escuchar ${esc(v.nombre)}">▶</button></div>
+        <p class="ac-inv-notas">${v.nombresNotas.map((n, i) => `<span class="${i === 0 ? 'bajo' : ''}">${esc(n)}</span>`).join('<i>›</i>')}<small> (de grave a agudo)</small></p>
+        <div class="ac-inv-diags">${svgPiano(v.notas, v.bajo)}${v.g ? `<figure>${svgGuitarra(v.g)}<figcaption>Guitarra</figcaption></figure>` : ''}</div>
+      </div>`).join('')}</div>
+      <p class="hint"><b>¿Para qué sirven?</b> Para que el bajo camine por notas cercanas en vez de saltar (por ejemplo C → G/B → Am suena a escalera bajando), para enlazar acordes más suaves y para cambiar el color sin cambiar de acorde. <b>Bajista:</b> en un acorde con barra, toca la nota que va después de la barra.</p>`;
+  }
+
+  /* ---------- Aprende: explicaciones de los acordes ---------- */
+  const TEMAS_AC = [
+    ['que', '🧩 Qué es un acorde', `<p>Un acorde son <b>3 o más notas sonando a la vez</b>. La nota que le da nombre es la <b>raíz</b> (en C, la raíz es Do).</p>
+      <p>Las demás notas se cuentan desde la raíz: la <b>tercera</b> decide si es mayor o menor, la <b>quinta</b> le da cuerpo y la <b>séptima</b> u otras notas añaden color.</p>
+      <p>Ejemplos: <span class="acb" data-acorde="C">C</span> <span class="acb" data-acorde="Am">Am</span> <span class="acb" data-acorde="G7">G7</span></p>`],
+    ['int', '📏 Intervalos: la distancia entre notas', `<p>Se mide en <b>semitonos</b> (1 semitono = una tecla del piano o un traste).</p>
+      <table class="tabla ac-tabla"><tr><th>Semitonos</th><th>Intervalo</th><th>Desde Do</th></tr>
+      ${[[3, 'Tercera menor', 'Mib'], [4, 'Tercera mayor', 'Mi'], [5, 'Cuarta', 'Fa'], [6, 'Quinta disminuida', 'Solb'], [7, 'Quinta justa', 'Sol'], [8, 'Quinta aumentada', 'Sol#'], [9, 'Sexta', 'La'], [10, 'Séptima menor', 'Sib'], [11, 'Séptima mayor', 'Si'], [14, 'Novena', 'Re (agudo)']].map(([n, i, d]) => `<tr><td>${n}</td><td>${i}</td><td>${d}</td></tr>`).join('')}</table>`],
+    ['triadas', '🔺 Las 4 triadas', `<p>Una triada son 3 notas apiladas de tercera en tercera. Según los semitonos entre ellas hay 4 tipos:</p>
+      <ul class="ac-ul"><li><b>Mayor</b> = 4 + 3 semitonos → <span class="acb" data-acorde="C">C</span> (Do Mi Sol). Alegre.</li>
+      <li><b>Menor</b> = 3 + 4 → <span class="acb" data-acorde="Cm">Cm</span> (Do Mib Sol). Triste.</li>
+      <li><b>Disminuida</b> = 3 + 3 → <span class="acb" data-acorde="Cdim">Cdim</span> (Do Mib Solb). Tensa.</li>
+      <li><b>Aumentada</b> = 4 + 4 → <span class="acb" data-acorde="Caug">Caug</span> (Do Mi Sol#). Misteriosa.</li></ul>`],
+    ['septimas', '7️⃣ Acordes de séptima', `<p>Se le suma una cuarta nota encima de la triada:</p>
+      <ul class="ac-ul"><li><span class="acb" data-acorde="Cmaj7">Cmaj7</span> mayor + séptima mayor: soñador.</li>
+      <li><span class="acb" data-acorde="C7">C7</span> mayor + séptima menor: la «dominante», pide resolver (C7 → F). Blues.</li>
+      <li><span class="acb" data-acorde="Cm7">Cm7</span> menor + séptima menor: suave.</li>
+      <li><span class="acb" data-acorde="Cm7b5">Cm7b5</span> disminuida + séptima menor (semidisminuido, ø).</li>
+      <li><span class="acb" data-acorde="Cdim7">Cdim7</span> disminuida + séptima disminuida (°7): de película de miedo.</li></ul>`],
+    ['sus', '⏸️ Suspendidos y power chords', `<p>Los <b>sus</b> quitan la tercera: no son ni mayores ni menores.</p>
+      <ul class="ac-ul"><li><span class="acb" data-acorde="Csus2">Csus2</span> cambia la tercera por la segunda (Do Re Sol).</li>
+      <li><span class="acb" data-acorde="Csus4">Csus4</span> cambia la tercera por la cuarta (Do Fa Sol). Suele volver a C: Csus4 → C.</li>
+      <li><span class="acb" data-acorde="C5">C5</span> el <b>power chord</b>: solo raíz y quinta. Con distorsión suena enorme; es la base del rock y del metal.</li></ul>`],
+    ['ext', '✨ Novenas, sextas y «add»', `<p>Notas de color por encima de la octava:</p>
+      <ul class="ac-ul"><li><span class="acb" data-acorde="Cadd9">Cadd9</span> mayor + novena (sin séptima). Brillante, muy de pop.</li>
+      <li><span class="acb" data-acorde="C9">C9</span> séptima + novena. Funk y soul.</li>
+      <li><span class="acb" data-acorde="C6">C6</span> mayor + sexta. Sonido vintage.</li></ul>
+      <p>La 9.ª es la misma nota que la 2.ª pero una octava más arriba (Re en Do).</p>`],
+    ['inv', '🔄 Inversiones', `<p>Un acorde está <b>invertido</b> cuando la nota más grave no es la raíz:</p>
+      <ul class="ac-ul"><li><b>Estado fundamental</b>: la raíz abajo → <span class="acb" data-acorde="C">C</span> (Do Mi Sol).</li>
+      <li><b>1.ª inversión</b>: la tercera abajo → <span class="acb" data-acorde="C/E">C/E</span> (Mi Sol Do).</li>
+      <li><b>2.ª inversión</b>: la quinta abajo → <span class="acb" data-acorde="C/G">C/G</span> (Sol Do Mi).</li>
+      <li><b>3.ª inversión</b> (solo con séptima): la séptima abajo → <span class="acb" data-acorde="C7/Bb">C7/Bb</span>.</li></ul>
+      <p>La barra «/» dice qué nota va en el bajo. A veces es una nota que ni siquiera está en el acorde (<span class="acb" data-acorde="D/C">D/C</span>): se llama <b>acorde con bajo añadido</b>.</p>
+      <p>Truco típico: <span class="acb" data-acorde="C">C</span> → <span class="acb" data-acorde="G/B">G/B</span> → <span class="acb" data-acorde="Am">Am</span>: el bajo baja Do → Si → La como una escalera.</p>`],
+    ['cifrado', '🔤 Cómo leer el cifrado', `<table class="tabla ac-tabla"><tr><th>Se escribe</th><th>Significa</th></tr>
+      ${[['C', 'Do mayor'], ['Cm · C-', 'Do menor'], ['C7', 'Do séptima (dominante)'], ['Cmaj7 · CΔ · C7M', 'Do séptima mayor'], ['Cm7', 'Do menor séptima'], ['C° · Cdim', 'Do disminuido'], ['Cø · Cm7b5', 'Do semidisminuido'], ['C+ · Caug', 'Do aumentado'], ['Csus4', 'Do suspendido cuarta'], ['C5', 'Power chord de Do'], ['Cadd9', 'Do mayor con novena'], ['C/E', 'Do con Mi en el bajo'], ['C# · Db', 'Do sostenido = Re bemol (misma tecla)']].map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b)}</td></tr>`).join('')}</table>`],
+    ['grados', '🎼 Grados: los acordes de un tono', `<p>En un tono mayor hay 7 acordes que «pegan». Se numeran con números romanos: mayúscula = mayor, minúscula = menor.</p>
+      <p><b>I ii iii IV V vi vii°</b>. En Do: C Dm Em F G Am Bdim.</p>
+      <p>Los más importantes son <b>I</b> (casa), <b>IV</b> (se aleja) y <b>V</b> (tensión que vuelve a casa). Con esos tres se tocan miles de canciones. Míralo en la pestaña <b>Tonalidades</b>.</p>`],
+    ['inst', '🎸 Consejos por instrumento', `<ul class="ac-ul"><li><b>Bajo:</b> casi siempre toca la raíz en el 1 del compás; en acordes con barra, la nota de después de la barra. Para «caminar», usa notas del acorde (raíz, tercera, quinta).</li>
+      <li><b>Guitarra:</b> las formas de Mi y de La con cejilla sirven para cualquier acorde: mueve la misma postura de traste. En el diccionario sale dónde va la cejilla.</li>
+      <li><b>Teclado:</b> mano izquierda con la raíz (o la nota del bajo); mano derecha con el acorde en la inversión que quede más cerca del anterior, para no saltar.</li>
+      <li><b>Voz:</b> la melodía suele apoyarse en notas del acorde en los tiempos fuertes.</li></ul>`]
+  ];
+  function seccionAprendeAc() {
+    const ab = S.acTema;
+    return `<p class="hint" style="margin-top:0">Toca un tema para abrirlo. Los acordes en azul se pueden tocar para oírlos y ver cómo se tocan.</p>
+      <div class="ac-temas">${TEMAS_AC.map(([k, t, html]) => `<div class="ac-tema ${ab === k ? 'on' : ''}"><button class="ac-tema-cab" data-actema="${k}" aria-expanded="${ab === k}"><b>${t}</b><span>${ab === k ? '−' : '+'}</span></button>${ab === k ? `<div class="ac-tema-txt">${html}</div>` : ''}</div>`).join('')}</div>`;
+  }
+
+  /* ================= Por instrumento: batería, bajo, teclado, voz y guitarra ================= */
+  // --- Sonidos de batería sintetizados ---
+  let ruidoBuf = null;
+  function bufRuido(c) { if (ruidoBuf) return ruidoBuf; const b = c.createBuffer(1, c.sampleRate * 0.5, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return (ruidoBuf = b); }
+  function golpe(tipo, cuando) {
+    const c = ctxAc(), t = c.currentTime + cuando;
+    if (tipo === 'K') {
+      const o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+      g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.36);
+    } else {
+      const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = bufRuido(c);
+      f.type = 'highpass'; f.frequency.value = tipo === 'S' ? 1200 : 7000;
+      const dur = tipo === 'S' ? 0.18 : tipo === 'O' ? 0.3 : 0.05, vol = tipo === 'S' ? 0.55 : 0.22;
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      n.connect(f).connect(g).connect(c.destination); n.start(t); n.stop(t + dur + 0.02);
+      if (tipo === 'S') { const o = c.createOscillator(), go = c.createGain(); o.frequency.value = 190; go.gain.setValueAtTime(0.35, t); go.gain.exponentialRampToValueAtTime(0.001, t + 0.1); o.connect(go).connect(c.destination); o.start(t); o.stop(t + 0.12); }
+    }
+  }
+  const RITMOS = [
+    ['Rock', 'El de siempre: bombo en 1 y 3, caja en 2 y 4, charles en corcheas.', { K: 'x.......x.x.....', S: '....x.......x...', H: 'x.x.x.x.x.x.x.x.' }],
+    ['Pop / disco', 'Bombo en cada tiempo («four on the floor») y charles abierto a contratiempo.', { K: 'x...x...x...x...', S: '....x.......x...', O: '..x...x...x...x.' }],
+    ['Half-time', 'La caja solo en el 3: suena el doble de lento aunque el tempo sea el mismo.', { K: 'x.....x...x.....', S: '........x.......', H: 'x.x.x.x.x.x.x.x.' }],
+    ['Punk', 'Bombo y caja alternando muy rápido. Mucha energía.', { K: 'x...x...x...x...', S: '..x...x...x...x.', H: 'x.x.x.x.x.x.x.x.' }],
+    ['Funk', 'Charles en semicorcheas y bombo sincopado.', { K: 'x.........x..x..', S: '....x..x....x...', H: 'xxxxxxxxxxxxxxxx' }],
+    ['Reggae (one drop)', 'Bombo y caja juntos solo en el 3. El 1 se deja vacío.', { K: '........x.......', S: '........x.......', H: '..x...x...x...x.' }],
+    ['Bossa nova', 'Bombo suave constante y aro de caja con un patrón brasileño.', { K: 'x..xx..xx..xx..x', S: 'x..x..x...x..x..', H: 'x.x.x.x.x.x.x.x.' }],
+    ['Metal (doble bombo)', 'Bombo en semicorcheas con dos pedales. Empieza muy lento.', { K: 'xxxxxxxxxxxxxxxx', S: '....x.......x...', H: 'x...x...x...x...' }]
+  ];
+  const FILAS_BAT = [['H', 'Charles'], ['O', 'Charles abierto'], ['S', 'Caja'], ['K', 'Bombo']];
+  const RUDIMENTOS = [['Golpe sencillo', 'R L R L R L R L', 'La base de todo: alterna manos con el mismo volumen.'], ['Golpe doble', 'R R L L R R L L', 'Dos golpes por mano. Clave para redobles rápidos.'], ['Paradiddle', 'R L R R L R L L', 'Mezcla de sencillo y doble: ideal para ritmos en el charles y la caja.'], ['Seisillo', 'R L L R L L', 'Para fills de tresillo y ritmos en 6/8.']];
+  const Bat = { on: false, timer: null, paso: 0, next: 0, ritmo: 0, bpm: 90, rud: null };
+  function batParar() { Bat.on = false; clearInterval(Bat.timer); Bat.timer = null; document.querySelectorAll('.bat-col.on').forEach(e => e.classList.remove('on')); }
+  function batTocar(i) {
+    batParar(); Bat.ritmo = i; Bat.rud = null; Bat.on = true; Bat.paso = 0; Bat.next = ctxAc().currentTime + 0.08;
+    Bat.timer = setInterval(() => {
+      const grid = document.getElementById('bat-grid'); if (!grid) return batParar();
+      const c = ctxAc(), dur = 60 / Bat.bpm / 4, R = RITMOS[Bat.ritmo][2];
+      while (Bat.next < c.currentTime + 0.12) {
+        const p = Bat.paso % 16;
+        Object.keys(R).forEach(k => { if (R[k][p] === 'x') golpe(k, Bat.next - c.currentTime); });
+        const q = p, cuando = (Bat.next - c.currentTime) * 1000;
+        setTimeout(() => { document.querySelectorAll('#bat-grid .bat-col').forEach((e, j) => e.classList.toggle('on', j === q)); }, cuando);
+        Bat.next += dur; Bat.paso++;
+      }
+    }, 25);
+  }
+  function rudTocar(i) {
+    batParar(); const pat = RUDIMENTOS[i][1].split(' '), dur = 60 / Bat.bpm / 4;
+    for (let v = 0; v < 2; v++) pat.forEach((m, k) => golpe('S', 0.05 + (v * pat.length + k) * dur));
+  }
+  function bloqueBateria() {
+    const r = RITMOS[Bat.ritmo];
+    return `<p class="hint" style="margin-top:0">Cada cuadro es una semicorchea: 4 cuadros = 1 tiempo, 16 = un compás de 4/4. Pulsa ▶ para oírlo en bucle y ver por dónde va.</p>
+      <div class="chips-f">${RITMOS.map((x, i) => `<button class="chip-f ${Bat.ritmo === i ? 'on' : ''}" data-batrit="${i}">${esc(x[0])}</button>`).join('')}</div>
+      <div class="bat-card"><div class="bat-cab"><div><b>${esc(r[0])}</b><small>${esc(r[1])}</small></div><button class="icon-btn" data-act="bat-play" aria-label="Tocar o parar">${Bat.on ? '■' : '▶'}</button></div>
+        <div id="bat-grid" class="bat-grid"><div class="bat-nombres">${FILAS_BAT.filter(([k]) => r[2][k]).map(([, n]) => `<span>${n}</span>`).join('')}</div>
+          <div class="bat-pasos">${Array.from({ length: 16 }, (_, p) => `<div class="bat-col ${p % 4 === 0 ? 'tiempo' : ''}">${FILAS_BAT.filter(([k]) => r[2][k]).map(([k]) => `<i class="${r[2][k][p] === 'x' ? 'x f-' + k : ''}"></i>`).join('')}<small>${p % 4 === 0 ? p / 4 + 1 : p % 4 === 2 ? 'y' : ''}</small></div>`).join('')}</div></div>
+        <label class="bat-bpm">Tempo <input type="range" min="50" max="180" value="${Bat.bpm}" id="bat-bpm"><b id="bat-bpm-v">${Bat.bpm}</b> bpm</label></div>
+      <div class="section-label"><span>Rudimentos</span></div>
+      ${RUDIMENTOS.map(([n, p, d], i) => `<div class="rud"><div><b>${n}</b><code>${p}</code><small>${d}</small></div><button class="icon-btn" data-rud="${i}" aria-label="Oír ${n}">▶</button></div>`).join('')}
+      <div class="section-label"><span>Tocar con la banda</span></div>
+      <ul class="ac-ul"><li><b>El bombo va con el bajo:</b> escucha al bajista y haz que los golpes de bombo coincidan con sus notas largas.</li>
+        <li><b>Estrofa suave, estribillo fuerte:</b> en la estrofa charles cerrado; en el estribillo, charles abierto o ride y más fuerza.</li>
+        <li><b>Fills cada 4 u 8 compases:</b> un fill corto al final avisa al resto de que llega otra parte. Termina siempre en el 1 con un platillo.</li>
+        <li><b>Tú eres el metrónomo de la banda:</b> mejor sencillo y estable que complicado y corriendo. Practica con el metrónomo progresivo.</li>
+        <li><b>Leer batería:</b> en el pentagrama, el bombo va en el espacio de abajo, la caja en el 3.er espacio y el charles con una «x» encima de todo.</li></ul>`;
+  }
+  // --- Bajo: patrones sobre un acorde ---
+  const PATRONES_BAJO = [
+    ['Raíz en negras', 'Lo más importante: la raíz en cada tiempo. Si dudas, esto siempre funciona.', [0, 0, 0, 0]],
+    ['Raíz y quinta', 'Raíz en el 1 y quinta en el 3. Típico de country, rock y punk.', [0, 7, 0, 7]],
+    ['Octavas', 'Raíz grave y la misma una octava arriba. Muy de disco y pop.', [0, 12, 0, 12]],
+    ['Arpegio', 'Las notas del acorde una detrás de otra: raíz, tercera, quinta y octava.', 'arp'],
+    ['Caminante (walking)', 'Sube por notas del acorde y una de paso hacia el siguiente. Blues, jazz y rock and roll.', 'walk']
+  ];
+  function notasPatronBajo(p, a) {
+    const ints = INTERVALOS[a.q] || INTERVALOS[''];
+    const ter = ints.includes(3) ? 3 : ints.includes(4) ? 4 : ints.includes(5) ? 5 : 2;
+    const qui = ints.includes(7) ? 7 : ints.includes(6) ? 6 : ints.includes(8) ? 8 : 7;
+    if (p[2] === 'arp') return [0, ter, qui, 12];
+    if (p[2] === 'walk') return [0, ter, qui, ints.includes(10) ? 10 : 9];
+    return p[2].map(i => i === 7 ? qui : i);
+  }
+  function bloqueBajo() {
+    const a = { raiz: S.instRaiz ?? 9, q: S.instTipo ?? 'm', bajo: -1 };
+    const base = 28 + ((a.raiz - 4 + 12) % 12);   // la nota más grave posible desde Mi
+    return `<p class="hint" style="margin-top:0">Elige un acorde y mira 5 formas de acompañarlo con el bajo. Pulsa ▶ para oírla.</p>
+      ${selectorAcordeInst(a)}
+      ${PATRONES_BAJO.map((p, k) => { const ns = notasPatronBajo(p, a); return `<div class="pat-b"><div class="pat-b-cab"><div><b>${esc(p[0])}</b><small>${esc(p[1])}</small></div><button class="icon-btn" data-patb="${ns.map(i => base + i).join(',')}" aria-label="Oír">▶</button></div>
+        <p class="ac-inv-notas">${ns.map((i, k2) => `<span class="${k2 === 0 ? 'bajo' : ''}">${esc(notaDeIntervalo(a.raiz, i % 12))}</span>`).join('<i>›</i>')}<small> (un compás: 1 2 3 4)</small></p>
+        ${k === 3 ? svgBajo([...new Set(ns.map(i => (a.raiz + i) % 12))], a.raiz) : ''}</div>`; }).join('')}
+      <div class="section-label"><span>Consejos</span></div>
+      <ul class="ac-ul"><li><b>Con barra</b> (C/E): toca la nota de después de la barra.</li><li><b>Engánchate al bombo:</b> el bajo y el bombo son un solo instrumento.</li>
+        <li><b>Menos es más:</b> en los estribillos, notas largas; en las estrofas, más movimiento.</li><li><b>Notas de paso:</b> para ir de un acorde a otro, usa la nota que está entre medias en el último tiempo.</li></ul>`;
+  }
+  // --- Teclado: enlazar acordes con inversiones cercanas ---
+  function voicingCercano(pcs, previo) {
+    let mejor = null, coste = 1e9;
+    for (let base = 52; base <= 64; base++) {
+      if (!pcs.includes(base % 12)) continue;
+      const v = [base]; let ok = true;
+      for (let k = 1; k < pcs.length; k++) { let n = v[k - 1] + 1; while (!pcs.includes(n % 12) || v.some(x => x % 12 === n % 12)) { n++; if (n > 80) { ok = false; break; } } v.push(n); }
+      if (!ok || v[v.length - 1] > 71) continue;
+      const c = previo ? v.reduce((t, n, i) => t + Math.abs(n - (previo[i] ?? previo[previo.length - 1])), 0) : Math.abs(v[0] - 60);
+      if (c < coste) { coste = c; mejor = v; }
+    }
+    return mejor || pcs.map((p, i) => 60 + p);
+  }
+  function bloqueTeclado() {
+    const r = S.acTono ?? 0, pi = S.instProg ?? 0, p = PROGRESIONES[pi];
+    const acs = acordesProgresion(p, r).slice(0, 4);
+    let prev = null;
+    const vs = acs.map(n => { const a = analizarAcorde(n); const pcs = [...new Set((INTERVALOS[a.q] || INTERVALOS['']).filter(i => i < 12).map(i => (a.raiz + i) % 12))].slice(0, 3); const v = voicingCercano(pcs, prev); prev = v; return { n, a, v }; });
+    return `<p class="hint" style="margin-top:0">El truco del teclado: en vez de tocar todos los acordes en estado fundamental (saltando), coge la <b>inversión más cercana</b> al acorde anterior. La mano derecha casi no se mueve y suena mucho más fino. La mano izquierda toca la raíz.</p>
+      <div class="ac-raices">${NOTAS_S.map((n, i) => `<button class="${r === i ? 'on' : ''}" data-actono="${i}"><b>${n}</b><small>${NOTAS_ES[n]}</small></button>`).join('')}</div>
+      <div class="chips-f">${PROGRESIONES.slice(0, 6).map((x, i) => `<button class="chip-f ${pi === i ? 'on' : ''}" data-instprog="${i}">${esc(x[0])}</button>`).join('')}</div>
+      <div class="tec-prog">${vs.map(x => `<div class="tec-ac"><div class="tec-cab"><b>${esc(x.n)}</b><small>${esc(x.v.map(m => NOTAS_S[m % 12]).join(' '))}</small></div>${svgPiano(x.v.map(m => m - 48), x.a.raiz)}<small class="tec-izq">Izq.: ${esc(NOTAS_S[x.a.raiz])}</small></div>`).join('')}</div>
+      <button class="btn" data-tecprog="${esc(JSON.stringify(vs.map(x => [x.a.raiz, x.v])))}">▶ Oír la progresión</button>
+      <div class="section-label"><span>Consejos</span></div>
+      <ul class="ac-ul"><li><b>Ritmo:</b> en baladas, acordes largos; en rock, corcheas con la derecha; en pop, prueba a tocar en el 2 y el 4.</li>
+        <li><b>No pises al bajo:</b> si hay bajista, la izquierda puede tocar menos o más agudo.</li><li><b>Dejar espacio a la voz:</b> en las estrofas, toca más suave y más arriba.</li>
+        <li><b>Sonidos:</b> piano en baladas, órgano en rock clásico, pads en partes tranquilas y sintes en pop.</li></ul>`;
+  }
+  // --- Voz ---
+  const TESITURAS = [['Soprano', 'Do4 – La5', 60, 81], ['Mezzosoprano', 'La3 – Fa5', 57, 77], ['Contralto', 'Fa3 – Re5', 53, 74], ['Tenor', 'Do3 – La4', 48, 69], ['Barítono', 'La2 – Fa4', 45, 65], ['Bajo', 'Mi2 – Re4', 40, 62]];
+  function bloqueVoz() {
+    const a = { raiz: S.instRaiz ?? 0, q: S.instTipo ?? '', bajo: -1 };
+    const ints = (INTERVALOS[a.q] || INTERVALOS['']).filter(i => i < 12);
+    const escala = ints.includes(3) ? ESC_MEN : ESC_MAY;
+    const mel = [0, 1, 2, 3, 4].map(k => escala[k]);
+    const terc = mel.map((_, k) => escala[(k + 2) % 7] + (k + 2 >= 7 ? 12 : 0));
+    return `<p class="hint" style="margin-top:0">Elige un acorde para ver qué notas son «seguras» para cantar encima y cómo hacer una segunda voz.</p>
+      ${selectorAcordeInst(a)}
+      <div class="section-label"><span>Notas seguras sobre ${esc(NOTAS_S[a.raiz] + a.q)}</span></div>
+      <p class="ac-inv-notas">${ints.map(i => `<span>${esc(notaDeIntervalo(a.raiz, i))} <small>(${NOMBRE_INT[i]})</small></span>`).join(' ')}</p>
+      <p class="hint">Las notas del acorde suenan siempre bien en los tiempos fuertes. Las demás de la escala sirven de paso entre ellas.</p>
+      <button class="btn sec" data-vozarp="${a.raiz}|${esc(a.q)}">▶ Oír el acorde y sus notas</button>
+      <div class="section-label"><span>Segunda voz: terceras</span></div>
+      <p class="hint" style="margin-top:0">La armonía más fácil: canta la misma melodía pero <b>una tercera por encima</b> (2 notas de la escala más arriba).</p>
+      <div class="voz-arm"><div><small>Melodía</small>${mel.map(i => `<span>${esc(notaDeIntervalo(a.raiz, i % 12))}</span>`).join('')}</div><div><small>2.ª voz</small>${terc.map(i => `<span>${esc(notaDeIntervalo(a.raiz, i % 12))}</span>`).join('')}</div></div>
+      <button class="btn sec" data-vozarm="${esc(JSON.stringify([a.raiz, mel, terc]))}">▶ Oír melodía con segunda voz</button>
+      <div class="section-label"><span>Calentamiento</span></div>
+      <p class="hint" style="margin-top:0">Escala de 5 notas subiendo y bajando, medio tono más alta cada vez. Canta con «mmm» primero y luego con «a».</p>
+      <button class="btn" data-vozcal="${a.raiz}">▶ Calentamiento (4 repeticiones)</button>
+      <div class="section-label"><span>Tipos de voz</span></div>
+      <table class="tabla ac-tabla"><tr><th>Voz</th><th>Rango aproximado</th></tr>${TESITURAS.map(([n, r]) => `<tr><td>${n}</td><td>${r}</td></tr>`).join('')}</table>
+      <p class="hint">Si una canción te queda alta o baja, usa el <b>Transportador</b> para cambiarle el tono a toda la banda.</p>
+      <ul class="ac-ul"><li><b>Respira con la tripa,</b> no subiendo los hombros.</li><li><b>Agua y nada de gritar</b> antes de ensayar.</li><li><b>Escúchate:</b> graba con la Grabadora y compara.</li></ul>`;
+  }
+  function bloqueGuitarraInst() {
+    return `<p class="hint" style="margin-top:0">Para la guitarra está casi todo en el <b>Diccionario</b> (varias formas de cada acorde, con cejilla) y en las <b>Inversiones</b>. Aquí, lo básico para tocar en banda:</p>
+      <ul class="ac-ul"><li><b>Formas de Mi y de La:</b> con ellas y la cejilla puedes tocar cualquier acorde mayor, menor o de séptima en cualquier traste.</li>
+        <li><b>Power chords (C5, G5…):</b> solo dos o tres cuerdas; con distorsión son la base del rock. Mira C5 en el diccionario.</li>
+        <li><b>Si hay dos guitarras,</b> que una toque abajo (acordes abiertos) y la otra arriba (inversiones o cejilla en el 5-7).</li>
+        <li><b>Rasgueo base:</b> abajo, abajo-arriba, arriba-abajo-arriba («D DU UDU»). Cuenta 1 2 y y 3 y 4 y.</li>
+        <li><b>Cejilla:</b> si la cantante necesita otro tono, el Transportador te dice en qué traste ponerla.</li></ul>
+      <button class="btn sec" data-actab="dic">📖 Ir al diccionario</button>`;
+  }
+  function selectorAcordeInst(a) {
+    return `<div class="ac-raices">${NOTAS_S.map((n, i) => `<button class="${a.raiz === i ? 'on' : ''}" data-instraiz="${i}"><b>${n}</b><small>${NOTAS_ES[n]}</small></button>`).join('')}</div>
+      <div class="ac-tipos2">${['', 'm', '7', 'm7', 'maj7', 'sus4', '5'].map(q => `<button class="${a.q === q ? 'on' : ''}" data-insttipo="${q}">${esc(NOTAS_S[a.raiz] + q)}</button>`).join('')}</div>`;
+  }
+  function seccionInstrumentos() {
+    const inst = S.acInst || (['bateria', 'bajo', 'teclado', 'voz', 'guitarra'].includes(S.perfil.inst) ? S.perfil.inst : 'bajo');
+    const ops = [['bateria', '🥁 Batería'], ['bajo', '🎸 Bajo'], ['teclado', '🎹 Teclado'], ['voz', '🎤 Voz'], ['guitarra', '🎸 Guitarra']];
+    return `<div class="seg inst-seg">${ops.map(([k, l]) => `<button class="${inst === k ? 'on' : ''}" data-acinst="${k}">${l}</button>`).join('')}</div>
+      ${inst === 'bateria' ? bloqueBateria() : inst === 'bajo' ? bloqueBajo() : inst === 'teclado' ? bloqueTeclado() : inst === 'voz' ? bloqueVoz() : bloqueGuitarraInst()}`;
+  }
+
   // Tonalidades
   const GRADOS_MAY = [['I', '', 'Tónica'], ['ii', 'm', 'Subdominante'], ['iii', 'm', 'Tónica'], ['IV', '', 'Subdominante'], ['V', '', 'Dominante'], ['vi', 'm', 'Tónica'], ['vii°', 'dim', 'Dominante']];
   const GRADOS_MEN = [['i', 'm', 'Tónica'], ['ii°', 'dim', 'Subdominante'], ['III', '', 'Tónica'], ['iv', 'm', 'Subdominante'], ['v', 'm', 'Dominante'], ['VI', '', 'Subdominante'], ['VII', '', 'Dominante']];
@@ -3690,14 +3972,16 @@
   }
   function seccionAcordes() {
     const tab = S.acTab || 'dic';
-    const tabs = [['dic', '📖 Diccionario'], ['tono', '🎼 Tonalidades'], ['prog', '🔁 Progresiones'], ['id', '🔎 ¿Qué acorde es?'], ['rep', '🎸 Del repertorio'], ['oido', '👂 Oído']];
+    const tabs = [['aprende', '📘 Aprende'], ['inst', '🎚️ Por instrumento'], ['dic', '📖 Diccionario'], ['tono', '🎼 Tonalidades'], ['prog', '🔁 Progresiones'], ['id', '🔎 ¿Qué acorde es?'], ['rep', '🎸 Del repertorio'], ['oido', '👂 Oído']];
     const raizSel = (attr, val) => `<div class="ac-raices">${NOTAS_S.map((n, i) => `<button class="${val === i ? 'on' : ''}" data-${attr}="${i}"><b>${n}</b><small>${NOTAS_ES[n]}</small></button>`).join('')}</div>`;
     let cuerpo = '';
-    if (tab === 'dic') {
+    if (tab === 'aprende') cuerpo = seccionAprendeAc();
+    else if (tab === 'inst') cuerpo = seccionInstrumentos();
+    else if (tab === 'dic') {
       const r = S.acRaiz ?? 0, q = S.acTipo ?? '';
       cuerpo = `${raizSel('acraiz', r)}
         <div class="ac-tipos2">${TIPOS_AC.map(([k, n]) => `<button class="${q === k ? 'on' : ''}" data-actipo="${esc(k)}" title="${esc(n)}" aria-label="${esc(NOTAS_S[r] + ' ' + n)}">${esc(NOTAS_S[r] + k)}</button>`).join('')}</div>
-        <div class="ac-ficha"><h2>${esc(NOTAS_S[r] + q)}</h2>${fichaAcorde({ raiz: r, q, bajo: -1 })}</div>`;
+        <div class="ac-ficha"><h2>${esc(NOTAS_S[r] + q)}</h2>${fichaAcorde({ raiz: r, q, bajo: -1 })}<button class="btn sec" style="margin-top:10px" data-acenmi="${r}|${esc(q)}">🎚️ Cómo acompañarlo con bajo, teclado o voz</button>${construccion({ raiz: r, q })}${bloqueInversiones({ raiz: r, q, bajo: -1 })}</div>`;
     } else if (tab === 'tono') {
       const r = S.acTono ?? 0, men = !!S.acMenor, ac = acordesTono(r, men);
       const rel = men ? `${notaTono(r + 3, r, true)} (${latinoDe(notaTono(r + 3, r, true))} mayor)` : `${notaTono(r + 9, r, false)}m (${latinoDe(notaTono(r + 9, r, false))} menor)`;
@@ -3745,6 +4029,15 @@
     return `<h1 class="h-title" style="margin:6px 0 4px">Acordes</h1>
       <div class="chips-f ac-tabs">${tabs.map(([k, l]) => `<button class="chip-f ${tab === k ? 'on' : ''}" data-actab="${k}">${l}</button>`).join('')}</div>
       ${cuerpo}`;
+  }
+  // Cómo se construye: los saltos en semitonos entre notas del acorde
+  function construccion(a) {
+    const ints = [...new Set((INTERVALOS[a.q] || INTERVALOS['']))].sort((x, y) => x - y);
+    if (ints.length < 2) return '';
+    let html = `<span class="cn-n">${esc(NOTAS_S[a.raiz])}</span>`;
+    for (let k = 1; k < ints.length; k++) html += `<span class="cn-s">+${ints[k] - ints[k - 1]}</span><span class="cn-n">${esc(notaDeIntervalo(a.raiz, ints[k]))}</span>`;
+    return `<div class="section-label" style="margin-top:14px"><span>Cómo se construye</span></div>
+      <div class="cn">${html}</div><p class="hint" style="margin-top:4px">Los números son los semitonos (teclas o trastes) que hay que subir de una nota a la siguiente.${a.q === '' ? ' Mayor = 4 + 3.' : a.q === 'm' ? ' Menor = 3 + 4: la tercera está medio tono más baja que en el mayor.' : ''}</p>`;
   }
   function tocarProgresion(i) {
     const p = PROGRESIONES[i]; if (!p) return;
@@ -5204,13 +5497,27 @@
         .finally(() => { S.guardando = false; render(); });
       return;
     }
-    if (d.actab) { S.acTab = d.actab; if (d.actab === 'oido') S.oido = null; renderPanel(true); return; }
+    if (d.acinst) { batParar(); S.acInst = d.acinst; renderPanel(true); return; }
+    if (d.batrit) { const sonaba = Bat.on; batParar(); Bat.ritmo = +d.batrit; renderPanel(true); if (sonaba) batTocar(Bat.ritmo); return; }
+    if (d.rud) { rudTocar(+d.rud); return; }
+    if (d.instraiz) { S.instRaiz = +d.instraiz; renderPanel(true); return; }
+    if (d.insttipo !== undefined) { S.instTipo = d.insttipo; renderPanel(true); return; }
+    if (d.instprog) { S.instProg = +d.instprog; renderPanel(true); return; }
+    if (d.patb) { d.patb.split(',').map(Number).forEach((m, k) => pulsar(m, k * 60 / 100, 0.9, 0.5)); return; }
+    if (d.tecprog) { (leerJSON(d.tecprog) || []).forEach(([r, v], k) => { const t = k * 1.3; tecla(36 + r, t, 1.4, 0.14); v.forEach(m => tecla(m, t, 1.3)); }); return; }
+    if (d.vozarp) { const [r, q] = d.vozarp.split('|'); const ints = (INTERVALOS[q] || INTERVALOS['']).filter(i => i < 12); ints.forEach(i => tecla(60 + +r + i, 0, 1.6, 0.1)); ints.forEach((i, k) => tecla(60 + +r + i, 1.8 + k * 0.5, 0.45)); return; }
+    if (d.vozarm) { const [r, mel, ter] = leerJSON(d.vozarm) || []; mel.forEach((i, k) => { tecla(60 + r + i, k * 0.5, 0.45); tecla(60 + r + ter[k], k * 0.5, 0.45, 0.1); }); return; }
+    if (d.vozcal) { const r = +d.vozcal, sc = [0, 2, 4, 5, 7, 5, 4, 2, 0]; for (let v = 0; v < 4; v++) sc.forEach((i, k) => tecla(57 + r + v + i, v * 5 + k * 0.45, 0.42, 0.13)); return; }
+    if (d.actab) { batParar(); S.acTab = d.actab; if (d.actab === 'oido') S.oido = null; renderPanel(true); return; }
     if (d.acraiz) { S.acRaiz = +d.acraiz; renderPanel(true); sonarAcorde({ raiz: S.acRaiz, q: S.acTipo ?? '', bajo: -1 }); return; }
     if (d.actipo !== undefined) { S.acTipo = d.actipo; renderPanel(true); sonarAcorde({ raiz: S.acRaiz ?? 0, q: S.acTipo, bajo: -1 }); return; }
     if (d.actono) { S.acTono = +d.actono; renderPanel(true); return; }
     if (d.acmenor) { S.acMenor = d.acmenor === '1'; renderPanel(true); return; }
     if (d.acsonar) { const [n, como] = d.acsonar.split('|'); sonarAcorde(n, como); return; }
     if (d.acprog) { tocarProgresion(+d.acprog); return; }
+    if (d.acenmi) { const [r, q] = d.acenmi.split('|'); S.instRaiz = +r; S.instTipo = ['', 'm', '7', 'm7', 'maj7', 'sus4', '5'].includes(q) ? q : (q.startsWith('m') ? 'm' : ''); S.acTab = 'inst'; if (!S.acInst) S.acInst = ['bajo', 'teclado', 'voz'].includes(S.perfil.inst) ? S.perfil.inst : 'bajo'; renderPanel(true); $('#panel').scrollTop = 0; return; }
+    if (d.acinv) { d.acinv.split(',').map(Number).forEach((n, k) => tecla(48 + n, k * 0.05, 1.8)); return; }
+    if (d.actema) { S.acTema = S.acTema === d.actema ? null : d.actema; renderPanel(true); return; }
     if (d.acdic) { const [r, q] = d.acdic.split('|'); S.acRaiz = +r; S.acTipo = q; S.acTab = 'dic'; document.getElementById('modal').classList.remove('open'); if (!(S.detalle && S.detalle.tipo === 'seccion' && S.detalle.id === 'acordes')) { S.view = 'banda'; abrirDetalle('seccion', 'acordes'); } else renderPanel(true); return; }
     if (d.oidonv) { S.oidoNivel = +d.oidonv; S.oido = null; renderPanel(true); return; }
     if (d.oido !== undefined) {
@@ -5350,6 +5657,7 @@
         break;
       }
       case 'leccion-lista': S.leccion = null; renderPanel(true); $('#panel').scrollTop = 0; break;
+      case 'bat-play': if (Bat.on) batParar(); else batTocar(Bat.ritmo); { const b = document.querySelector('[data-act="bat-play"]'); if (b) b.textContent = Bat.on ? '■' : '▶'; } break;
       case 'acid-borrar': S.acSel = []; renderPanel(true); break;
       case 'acid-oir': (S.acSel || []).slice().sort((a, b) => a - b).forEach((n, k) => tecla(48 + n, k * 0.03)); break;
       case 'oido-oir': if (S.oido) sonarAcorde({ raiz: S.oido.raiz, q: S.oido.q, bajo: -1 }, 'piano'); break;
