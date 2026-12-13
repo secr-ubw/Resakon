@@ -769,7 +769,9 @@
       case 'miembro': { const d = (leerJSON(r.detalle) || {}).m || {}; return R === 'del' ? `quitó a ${r.ensayo} de la banda` : R === 'edit' ? `cambió los datos de ${r.ensayo}${d.rol ? ' (' + d.rol + ')' : ''}` : `añadió a ${r.ensayo} a la banda${d.rol ? ' como ' + d.rol : ''}`; }
       case 'chat': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró un mensaje del chat' : `escribió en el chat: «${String(d.texto || '').slice(0, 80)}»`; }
       case 'reac': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una reacción en el chat' : `reaccionó con ${d.e || ''} en el chat`; }
-      case 'coment': { const d = leerJSON(r.detalle) || {}; if (R === 'del') return 'borró un comentario'; const [t, ...k] = String(d.sobre || '').split(':'); const sob = t === 'c' ? tituloCancion(k.join(':')) : nombreEvento(k.join(':')); return `comentó en ${sob}: «${String(d.texto || '').slice(0, 80)}»`; }
+      case 'idea': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró una idea' : R === 'edit' ? `cambió la idea «${d.titulo || ''}»${d.estado ? ' (' + ((ESTADOS_IDEA.find(e => e[0] === d.estado) || [])[1] || '') + ')' : ''}` : `apuntó una idea de ${tipoIdea(d.tipo)[2].toLowerCase()}: «${d.titulo || ''}»`; }
+      case 'ideavoto': { const i = (S.ideas || []).find(x => x.id === r.ensayo); return `${R === 'del' ? 'quitó su apoyo a' : 'apoyó'} la idea «${i ? i.titulo : '…'}»`; }
+      case 'coment': { const d = leerJSON(r.detalle) || {}; if (R === 'del') return 'borró un comentario'; const [t, ...k] = String(d.sobre || '').split(':'); const sob = t === 'c' ? tituloCancion(k.join(':')) : t === 'idea' ? 'una idea' : nombreEvento(k.join(':')); return `comentó en ${sob}: «${String(d.texto || '').slice(0, 80)}»`; }
       case 'pistas': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó unas pistas separadas' : `${R === 'edit' ? 'cambió' : 'añadió'} las pistas separadas de ${tituloCancion(d.cancion)}`; }
       case 'mapa': { const d = leerJSON(r.detalle) || {}; return R === 'edit' ? 'cambió el mapa de una canción' : `creó el mapa de ${tituloCancion(d.cancion)}`; }
       case 'compra': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó algo de la lista de la compra' : R === 'edit' ? `cambió «${d.que || ''}» en la lista de la compra` : `pidió comprar «${d.que || ''}»${d.urgente ? ' (urgente)' : ''}`; }
@@ -1851,7 +1853,8 @@
   const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const nombresBanda = () => (CFG.miembros || []).map(m => m.nombre);
   function procesarColecciones(rows) {
-    const col = { post: new Map(), contacto: new Map(), prestamo: new Map(), propuesta: new Map(), compra: new Map(), coment: new Map(), mapa: new Map(), pistas: new Map(), chat: new Map() };
+    const col = { post: new Map(), contacto: new Map(), prestamo: new Map(), propuesta: new Map(), compra: new Map(), coment: new Map(), mapa: new Map(), pistas: new Map(), chat: new Map(), idea: new Map() };
+    const ideaVotos = {};
     const reac = {}, retos = {}, lecciones = {};
     const cuotaAviso = {};
     const admin = ADMIN();
@@ -1860,13 +1863,14 @@
       if (r.tipo === 'cuota' && r.ensayo) { (cuotaAviso[r.ensayo] = cuotaAviso[r.ensayo] || {})[r.nombre] = r.respuesta !== 'no'; continue; }
       if (r.tipo === 'reto' && r.ensayo) { const w = retos[r.ensayo] = retos[r.ensayo] || {}; if (r.respuesta === 'no') delete w[r.nombre]; else w[r.nombre] = r.t; continue; }
       if (r.tipo === 'leccion' && r.ensayo) { (lecciones[r.nombre] = lecciones[r.nombre] || {})[r.ensayo] = r.t; continue; }
+      if (r.tipo === 'ideavoto' && r.ensayo) { const v = new Set(ideaVotos[r.ensayo] || []); if (r.respuesta === 'del') v.delete(r.nombre); else v.add(r.nombre); ideaVotos[r.ensayo] = [...v]; continue; }
       if (r.tipo === 'reac' && r.ensayo) { const e = (leerJSON(r.detalle) || {}).e; const m = reac[r.ensayo] = reac[r.ensayo] || {}; if (r.respuesta === 'del' || !e) delete m[r.nombre]; else m[r.nombre] = String(e).slice(0, 8); continue; }
       const m = col[r.tipo]; if (!m || !r.ensayo) continue;
       const op = r.respuesta || 'add', cur = m.get(r.ensayo);
       const d = leerJSON(r.detalle) || {};
       const dueño = cur ? cur.autor : r.nombre;
       const implicado = cur && r.tipo === 'prestamo' && (cur.de === r.nombre || cur.a === r.nombre);
-      if (op === 'add') { if (!cur) m.set(r.ensayo, { ...d, id: r.ensayo, autor: r.nombre, t: r.t, estado: r.tipo === 'post' ? 'pendiente' : 'activo' }); }
+      if (op === 'add') { if (!cur) m.set(r.ensayo, { ...d, id: r.ensayo, autor: r.nombre, t: r.t, estado: r.tipo === 'idea' ? (d.estado || 'nueva') : r.tipo === 'post' ? 'pendiente' : 'activo' }); }
       else if (!cur) continue;
       else if (op === 'edit') { if (r.nombre === dueño || r.nombre === admin || implicado || r.tipo === 'mapa') m.set(r.ensayo, { ...cur, ...d, id: cur.id, autor: cur.autor, porQuien: r.nombre, tEd: r.t }); }
       else if (op === 'del') { if (r.nombre === dueño || r.nombre === admin) m.delete(r.ensayo); }
@@ -1879,6 +1883,8 @@
     S.prestamos = [...col.prestamo.values()].sort((a, b) => b.t - a.t);
     S.comentarios = [...col.coment.values()].sort((a, b) => a.t - b.t);
     S.retos = retos; S.lecciones = lecciones;
+    S.ideas = [...col.idea.values()].filter(i => i.titulo).map(i => ({ ...i, titulo: String(i.titulo).slice(0, 80), texto: String(i.texto || '').slice(0, 3000), enlace: safeUrl(i.enlace) || '' })).sort((a, b) => b.t - a.t);
+    S.ideaVotos = ideaVotos;
     S.chat = [...col.chat.values()].filter(m => m.texto).sort((a, b) => a.t - b.t);
     S.reacciones = reac;
     S.pistas = Object.fromEntries([...col.pistas.values()].map(m => [m.cancion, m]));
@@ -2023,6 +2029,89 @@
       { k: 'notas', label: 'Notas', ph: 'Ej.: cobra 50 € por bolo, avisar con 2 semanas' }
     ], c || {}, (v) => c ? enviarCol('contacto', c.id, 'edit', v, 'Contacto guardado') : enviarCol('contacto', 'c:' + nuevoId(), 'add', v, 'Contacto añadido'),
     c ? () => enviarCol('contacto', c.id, 'del', null, 'Contacto borrado') : null);
+  }
+
+  /* ================= Ideas de la banda (canciones, álbumes, letras, riffs…) ================= */
+  const TIPOS_IDEA = [['cancion', '🎵', 'Canción'], ['album', '💿', 'Álbum'], ['letra', '✍️', 'Letra'], ['riff', '🎸', 'Riff o melodía'], ['nombre', '🏷️', 'Nombre o título'], ['concepto', '🎨', 'Portada o concepto'], ['otro', '💡', 'Otra cosa']];
+  const ESTADOS_IDEA = [['nueva', 'Nueva'], ['marcha', 'En marcha'], ['hecha', 'Hecha'], ['aparcada', 'Aparcada']];
+  const tipoIdea = (k) => TIPOS_IDEA.find(t => t[0] === k) || TIPOS_IDEA[6];
+  function seccionIdeas() {
+    const yo = S.perfil.nombre, todas = S.ideas || [], ap = S.ideaApartado;
+    const puede = yo && respuestasOK();
+    const deTipo = (k) => todas.filter(i => i.tipo === k);
+    if (!ap) {
+      // Portada: un apartado por cada tipo de idea
+      const recientes = todas.slice(0, 3);
+      return `<h1 class="h-title" style="margin:6px 0 4px">Ideas</h1>
+        <p class="hint" style="margin-top:0">El cuaderno de la banda, por apartados. Cada idea sale con el color y el nombre de quien la tuvo.</p>
+        <div class="idea-aps">${TIPOS_IDEA.map(([k, e, n]) => { const l = deTipo(k), autores = [...new Set(l.map(i => i.autor))];
+          return `<button class="idea-ap" data-ideaap="${k}"><span class="idea-ap-e">${e}</span><b>${esc(PLURAL_IDEA[k])}</b>
+            <small>${l.length ? `${l.length} idea${l.length > 1 ? 's' : ''}` : 'Vacío'}</small>
+            <span class="idea-ap-gente">${autores.slice(0, 5).map(a => `<i style="background:${colorMiembro(a)}" title="${esc(apodoDe(a))}"></i>`).join('')}</span></button>`; }).join('')}</div>
+        ${recientes.length ? `<div class="section-label"><span>Lo último</span></div><div class="ideas">${recientes.map(tarjetaIdea).join('')}</div>` : ''}`;
+    }
+    const t = tipoIdea(ap);
+    const orden = S.ideaOrden || 'nuevas', soloMias = !!S.ideaMias;
+    let lista = deTipo(ap).filter(i => !soloMias || i.autor === yo);
+    const aparcadas = lista.filter(i => i.estado === 'aparcada').length;
+    if (!S.ideaVerAparcadas) lista = lista.filter(i => i.estado !== 'aparcada');
+    const apoyos = (i) => ((S.ideaVotos || {})[i.id] || []).length;
+    lista.sort(orden === 'apoyos' ? (a, b) => apoyos(b) - apoyos(a) || b.t - a.t : (a, b) => b.t - a.t);
+    return `<button class="lnk idea-volver" data-ideaap="">‹ Todas las ideas</button>
+      <div class="idea-ap-cab"><span>${t[1]}</span><h1 class="h-title" style="margin:0">${esc(PLURAL_IDEA[ap])}</h1></div>
+      ${puede ? `<button class="btn" data-idea="nueva" style="margin:8px 0 10px">${t[1]} Apuntar ${esc(UNA_IDEA[ap])}</button>` : ''}
+      <div class="idea-orden"><div class="seg">${[['nuevas', 'Más nuevas'], ['apoyos', 'Más apoyadas']].map(([k, l]) => `<button class="${orden === k ? 'on' : ''}" data-ideaord="${k}">${l}</button>`).join('')}<button class="${soloMias ? 'on' : ''}" data-act="idea-mias">Mías</button></div>
+        ${aparcadas ? `<button class="lnk" data-act="idea-aparcadas">${S.ideaVerAparcadas ? 'Ocultar' : 'Ver'} aparcadas (${aparcadas})</button>` : ''}</div>
+      ${lista.length ? `<div class="ideas">${lista.map(tarjetaIdea).join('')}</div>`
+        : `<div class="vacio"><p>${soloMias ? 'No has apuntado nada aquí todavía.' : `Todavía no hay ${esc(PLURAL_IDEA[ap].toLowerCase())}. ¡Apunta la primera!`}</p></div>`}`;
+  }
+  const PLURAL_IDEA = { cancion: 'Canciones', album: 'Álbumes', letra: 'Letras', riff: 'Riffs y melodías', nombre: 'Nombres y títulos', concepto: 'Portadas y conceptos', otro: 'Otras ideas' };
+  const UNA_IDEA = { cancion: 'una canción', album: 'un álbum', letra: 'una letra', riff: 'un riff o melodía', nombre: 'un nombre o título', concepto: 'una portada o concepto', otro: 'otra idea' };
+  function tarjetaIdea(i) {
+    const yo = S.perfil.nombre, col = colorMiembro(i.autor), t = tipoIdea(i.tipo);
+    const votos = (S.ideaVotos || {})[i.id] || [], mio = votos.includes(yo);
+    const abierta = S.ideaAbierta === i.id;
+    const ncom = (S.comentarios || []).filter(x => x.sobre === 'idea:' + i.id).length;
+    const album = i.album && (S.ideas || []).find(x => x.id === i.album);
+    const deAlbum = i.tipo === 'album' ? (S.ideas || []).filter(x => x.album === i.id) : [];
+    const est = ESTADOS_IDEA.find(e => e[0] === (i.estado || 'nueva')) || ESTADOS_IDEA[0];
+    const hace = new Date(i.t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+    const texto = String(i.texto || '');
+    return `<article class="idea ${abierta ? 'abierta' : ''} est-${est[0]}" style="--ic:${col}">
+      <button class="idea-cab" data-ideaver="${esc(i.id)}" aria-expanded="${abierta}">
+        <span class="idea-autor">${avatar(i.autor, 30)}<span><b>${esc(apodoDe(i.autor))}</b><small>${esc(hace)}${i.tEd ? ' · editada' : ''}</small></span></span>
+        <span class="idea-tipo">${t[1]} ${esc(t[2])}</span>
+      </button>
+      <h3>${esc(i.titulo || 'Sin título')}</h3>
+      ${album ? `<p class="idea-alb">💿 Para el álbum <b>${esc(album.titulo)}</b></p>` : ''}
+      ${texto ? `<p class="idea-txt">${abierta || texto.length < 160 ? esc(texto).replace(/\n/g, '<br>') : esc(texto.slice(0, 150)) + '… <button class="lnk" data-ideaver="' + esc(i.id) + '">leer más</button>'}</p>` : ''}
+      ${deAlbum.length ? `<div class="idea-alb-lista"><small>Canciones de este álbum</small>${deAlbum.map((x, k) => `<span style="--ic:${colorMiembro(x.autor)}">${k + 1}. ${esc(x.titulo)}</span>`).join('')}</div>` : ''}
+      ${i.enlace && abierta ? `<p><span class="cm-link" data-url="${esc(i.enlace)}">🔗 Abrir el enlace (maqueta, audio, foto…)</span></p>` : ''}
+      <div class="idea-pie">
+        <button class="idea-apoyo ${mio ? 'on' : ''}" data-ideavoto="${esc(i.id)}" ${!yo || !respuestasOK() ? 'disabled' : ''} title="${esc(votos.map(apodoDe).join(', ') || 'Nadie todavía')}">💡 ${mio ? 'Te gusta' : 'Apoyar'}${votos.length ? ' · ' + votos.length : ''}</button>
+        <span class="idea-est">${esc(est[1])}</span>
+        <button class="lnk" data-ideaver="${esc(i.id)}">💬 ${ncom || ''} ${abierta ? 'Cerrar' : 'Comentar'}</button>
+        ${i.autor === yo || esAdmin() ? `<button class="mini" data-idea="${esc(i.id)}" aria-label="Cambiar la idea">✎</button>` : ''}
+      </div>
+      ${abierta ? `${votos.length ? `<p class="idea-apoyan">Apoyan: ${votos.map(v => `<b style="color:${colorMiembro(v)}">${esc(apodoDe(v))}</b>`).join(', ')}</p>` : ''}${bloqueComentarios('idea:' + i.id)}` : ''}
+    </article>`;
+  }
+  function editorIdea(id) {
+    const i = id === 'nueva' ? null : (S.ideas || []).find(x => x.id === id);
+    if (i && !puedeTocar(i)) return toast('Solo puede cambiarla quien la apuntó o ' + ADMIN());
+    const albumes = (S.ideas || []).filter(x => x.tipo === 'album');
+    formModal(i ? 'Cambiar idea' : 'Nueva idea', [
+      { k: 'tipo', label: 'Qué es', type: 'select', opts: TIPOS_IDEA.map(t => [t[0], t[1] + ' ' + t[2]]), def: S.ideaApartado || 'cancion' },
+      { k: 'titulo', label: 'Título', req: true, ph: 'Ej.: «Luces de Puçol» o «Disco de verano»', max: 80 },
+      { k: 'texto', label: 'Cuéntala', type: 'textarea', ph: 'De qué va, cómo suena, la letra, los acordes, la idea de portada…' },
+      ...(albumes.length ? [{ k: 'album', label: 'Para el álbum (si es una canción)', type: 'select', opts: [['', '— Ninguno —'], ...albumes.filter(a => !i || a.id !== i.id).map(a => [a.id, a.titulo])] }] : []),
+      { k: 'enlace', label: 'Enlace (opcional)', ph: 'Maqueta en Drive, nota de voz, Pinterest…', max: 300 },
+      ...(i ? [{ k: 'estado', label: 'Cómo va', type: 'select', opts: ESTADOS_IDEA }] : [])
+    ], i || {}, (v) => {
+      v.enlace = v.enlace ? safeUrl(v.enlace) || '' : '';
+      if (v.tipo === 'album') v.album = '';
+      return i ? enviarCol('idea', i.id, 'edit', v, 'Idea guardada') : enviarCol('idea', 'i:' + nuevoId(), 'add', { ...v, estado: 'nueva' }, '💡 Idea apuntada');
+    }, i ? () => enviarCol('idea', i.id, 'del', null, 'Idea borrada') : null);
   }
 
   /* ---------- Préstamos ---------- */
@@ -2409,6 +2498,7 @@
       ficha: ['Ficha pública', 'Para salas y redes'],
       contactos: ['Contactos', `${S.contactos.length} contacto${S.contactos.length === 1 ? '' : 's'}`],
       chat: ['Chat', (() => { const n = chatNoLeidos(), u = (S.chat || [])[(S.chat || []).length - 1]; return n ? `${n} sin leer` : u ? `${apodoDe(u.autor)}: ${String(u.texto).slice(0, 28)}` : 'Escribe a la banda'; })()],
+      ideas: ['Ideas', (() => { const n = (S.ideas || []).length, u = (S.ideas || [])[0]; return n ? `${n} idea${n > 1 ? 's' : ''} · la última de ${apodoDe(u.autor)}` : 'Canciones, álbumes, letras…'; })()],
       avisos: ['Tablón', `${S.avisos.length} aviso${S.avisos.length === 1 ? '' : 's'}`],
       votos: ['Votaciones', abiertas ? `${abiertas} abierta${abiertas > 1 ? 's' : ''}` : 'Ninguna abierta'],
       galeria: ['Galería', `${S.galeria.length} enlaces`],
@@ -2425,7 +2515,7 @@
       ['herr', 'Herramientas y juegos', 'Escuela, juegos, metrónomo, afinador…', ['escuela', 'acordes', 'juegos', 'metronomo', 'afinador', 'transporte', 'grabadora']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['bolos', 'Conciertos y difusión', 'Salas, redes, ficha y contactos', ['salas', 'redes', 'ficha', 'contactos']],
-      ['comun', 'Comunicación', CHAT_ON ? 'Chat, tablón, votaciones, fotos y Drive' : 'Tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'avisos', 'votos', 'galeria', 'drive']],
+      ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, tablón, votaciones, fotos y Drive' : 'Ideas, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'avisos', 'votos', 'galeria', 'drive']],
       ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
     ];
     const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
@@ -2464,7 +2554,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -3606,7 +3696,7 @@
     if (tab === 'dic') {
       const r = S.acRaiz ?? 0, q = S.acTipo ?? '';
       cuerpo = `${raizSel('acraiz', r)}
-        <div class="chips-f ac-tipos">${TIPOS_AC.map(([k, n]) => `<button class="chip-f ${q === k ? 'on' : ''}" data-actipo="${esc(k)}">${esc(NOTAS_S[r] + k)} · ${esc(n)}</button>`).join('')}</div>
+        <div class="ac-tipos2">${TIPOS_AC.map(([k, n]) => `<button class="${q === k ? 'on' : ''}" data-actipo="${esc(k)}" title="${esc(n)}" aria-label="${esc(NOTAS_S[r] + ' ' + n)}">${esc(NOTAS_S[r] + k)}</button>`).join('')}</div>
         <div class="ac-ficha"><h2>${esc(NOTAS_S[r] + q)}</h2>${fichaAcorde({ raiz: r, q, bajo: -1 })}</div>`;
     } else if (tab === 'tono') {
       const r = S.acTono ?? 0, men = !!S.acMenor, ac = acordesTono(r, men);
@@ -3867,6 +3957,7 @@
       ['💬', 'Opinador', 'Dejar 10 comentarios', coments >= 10, 'avisos', false],
       ...(CHAT_ON ? [['🗨️', 'Parlanchín', 'Escribir 50 mensajes en el chat', (S.chat || []).filter(m => m.autor === nombre).length >= 50, 'chat', false]] : []),
       ['💡', 'Cazacanciones', 'Proponer 3 canciones', props >= 3, 'votos', false],
+      ['🧠', 'Creativo', 'Apuntar 5 ideas', (S.ideas || []).filter(i => i.autor === nombre).length >= 5, 'ideas', false],
       ['🏁', 'Retador', 'Cumplir 4 retos de la semana', Object.values(S.retos || {}).filter(w => w[nombre]).length >= 4, 'reto', false],
       ['🎓', 'Teórico', 'Superar todas las lecciones de la Escuela', Object.keys((S.lecciones || {})[nombre] || {}).length >= LECCIONES.length, 'escuela', true],
       ['🗺️', 'Cartógrafo', 'Hacer o editar el mapa de una canción', mapaHecho, 'ensayadas', false],
@@ -5084,6 +5175,11 @@
     if (d.copiar) { copiar(d.copiar); return; }
     if (d.planRedes) { añadirPlanRedes(d.planRedes); return; }
     if (d.contacto) { editorContacto(d.contacto); return; }
+    if (d.idea) { editorIdea(d.idea); return; }
+    if (d.ideaver) { S.ideaAbierta = S.ideaAbierta === d.ideaver ? null : d.ideaver; renderPanel(true); return; }
+    if (d.ideaap !== undefined) { S.ideaApartado = d.ideaap || null; S.ideaAbierta = null; renderPanel(true); $('#panel').scrollTop = 0; return; }
+    if (d.ideaord) { S.ideaOrden = d.ideaord; renderPanel(true); return; }
+    if (d.ideavoto) { const yo = S.perfil.nombre; if (!yo || !respuestasOK()) return; const ya = ((S.ideaVotos || {})[d.ideavoto] || []).includes(yo); vibrar(10); enviarCol('ideavoto', d.ideavoto, ya ? 'del' : 'add', null); return; }
     if (d.prestamo) { editorPrestamo(); return; }
     if (d.prestDev) { const p = S.prestamos.find(x => x.id === d.prestDev); if (p) enviarCol('prestamo', p.id, p.estado === 'devuelto' ? 'activo' : 'devuelto', null, p.estado === 'devuelto' ? 'Vuelve a estar prestado' : 'Marcado como devuelto ✓'); return; }
     if (d.cuota) { const [m, n] = d.cuota.split('|'); marcarCuota(m, n); return; }
@@ -5196,6 +5292,8 @@
     switch (d.act) {
       case 'refresh': if (!S.cargando) cargar(true); comprobarVersion(true); break;
       case 'close': cerrarDetalle(); break;
+      case 'idea-mias': S.ideaMias = !S.ideaMias; renderPanel(true); break;
+      case 'idea-aparcadas': S.ideaVerAparcadas = !S.ideaVerAparcadas; renderPanel(true); break;
       case 'reparar': store.set('cache', null); toast('Copia local borrada: descargando de nuevo…'); S.view = 'setlist'; cargar(true); break;
       case 'mes-1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() - 1, 1); S.diaSel = null; render(); break;
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
