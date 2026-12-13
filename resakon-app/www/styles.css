@@ -1595,3 +1595,20 @@ body.sin-chat .tabs { grid-template-columns: repeat(4, 1fr); }
 .voz-arm > div:last-child span { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .inst-seg { flex-wrap: wrap; overflow: visible; -webkit-mask-image: none; mask-image: none; padding-right: 0; gap: 6px; }
 .inst-seg button { flex: 1 1 28%; }
+
+/* Banda: pendientes en lista */
+.pend { display: grid; gap: 6px; }
+.pend-it { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pend-it.urg { border-color: #f2c14e; background: color-mix(in srgb, #f2c14e 14%, var(--bg-2)); }
+.pend-e { width: 36px; height: 36px; flex: none; border-radius: 12px; display: grid; place-items: center; font-size: 19px; background: var(--bg); }
+.pend-t { flex: 1; min-width: 0; } .pend-t b { display: block; font-size: 14.5px; } .pend-t small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pend-mas { justify-self: start; }
+.pend-ok { padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, #0f9d58 12%, var(--bg-2)); color: var(--text); font-weight: 700; margin-top: 10px; }
+.g-n.pend-n { background: #f2c14e; color: #3b2a00; }
+/* Gestión de canciones */
+.gcan { display: grid; gap: 6px; }
+.gcan-it { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.gcan-it .rt { flex: 1; min-width: 0; } .gcan-it .rt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gcan-it .rt small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcan-n { width: 24px; text-align: center; font-weight: 800; color: var(--muted); flex: none; }
+.gcan-it .icon-btn { width: 34px; height: 34px; flex: none; font-weight: 800; }
+.gcan-it .icon-btn:disabled { opacity: .3; }

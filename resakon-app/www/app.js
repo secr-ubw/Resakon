@@ -147,11 +147,12 @@
         duracion: String(c.duracion || '').trim(),
         estado: String(c.estado || c.etiqueta || '').trim(),
         explicacion: String(c.explicacion || c.notas || '').trim(),
-        letra: String(c.letra || c.acordes || '').replace(/\r/g, '')
+        letra: String(c.letra || c.acordes || '').replace(/\r/g, ''),
+        _id: c._id || '', app: !!c._app
       }))
       .filter(c => c.titulo)
       .sort((a, b) => a.orden - b.orden)
-      .map(c => ({ ...c, id: slug(c.titulo) }));
+      .map((c, i) => ({ ...c, id: c._id || slug(c.titulo), pos: i + 1 }));
 
     const porTitulo = Object.fromEntries(canciones.map(c => [c.id, c]));
     const porOrden = Object.fromEntries(canciones.map(c => [String(c.orden), c]));
@@ -334,7 +335,7 @@
     // Contraseñas y anulaciones del control maestro (se procesan antes que lo demás)
     const firmasHoja = new Set(filas.map(firmaResp));
     const seg = procesarSeguridad([...filas, ...locales0.filter(l => !firmasHoja.has(firmaResp(l)))].sort((a, b) => a.t - b.t));
-    aplicarEventosApp(seg.evOps);
+    aplicarEventosApp(seg.evOps, seg.cancionOps);
     CFG.miembros = aplicarMiembros(MIEMBROS_BASE, seg.miembrosOps);
     // Si Samuel ha quitado a quien usa este móvil, vuelve a la pantalla de elegir nombre
     if (S.origen === 'sheets' && S.perfil.nombre && !CFG.miembros.some(m => m.nombre === S.perfil.nombre)) {
@@ -483,7 +484,7 @@
   const leerJSON = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
   function procesarSeguridad(todas) {
-    const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], validas = new Set();
+    const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], cancionOps = [], validas = new Set();
     const ok = (r) => validas.add(claveFila(r));
     let cuotaCfg = null, cierreGlobal = 0;
     const admin = ADMIN();
@@ -512,6 +513,9 @@
       } else if (r.tipo === 'evento' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+      } else if (r.tipo === 'cancionapp' && r.nombre === admin) {
+        const d = leerJSON(r.detalle);
+        if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, k: claveFila(r) });
       } else if (r.tipo === 'miembro' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
@@ -527,7 +531,7 @@
         }
       }
     }
-    return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)) };
+    return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
   }
   // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
   function aplicarMiembros(base, ops) {
@@ -766,6 +770,7 @@
         return R === 'del' ? `borró de la caja ${txt}` : R === 'edit' ? `cambió en la caja ${txt}` : `apuntó en la caja ${txt}`;
       }
       case 'post': { const d = leerJSON(r.detalle) || {}; return R === 'hecho' ? 'marcó como publicada una publicación' : R === 'pendiente' ? 'volvió a dejar pendiente una publicación' : R === 'del' ? 'borró una publicación' : R === 'edit' ? `cambió la publicación «${d.texto || ''}»` : `añadió a redes «${d.texto || ''}»`; }
+      case 'cancionapp': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? `quitó «${tituloCancion(r.ensayo)}» del setlist` : R === 'orden' ? 'cambió el orden del setlist' : R === 'edit' ? `cambió la canción «${(d.c || {}).titulo || tituloCancion(r.ensayo)}»` : `añadió «${(d.c || {}).titulo || r.ensayo}» al setlist`; }
       case 'miembro': { const d = (leerJSON(r.detalle) || {}).m || {}; return R === 'del' ? `quitó a ${r.ensayo} de la banda` : R === 'edit' ? `cambió los datos de ${r.ensayo}${d.rol ? ' (' + d.rol + ')' : ''}` : `añadió a ${r.ensayo} a la banda${d.rol ? ' como ' + d.rol : ''}`; }
       case 'chat': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró un mensaje del chat' : `escribió en el chat: «${String(d.texto || '').slice(0, 80)}»`; }
       case 'reac': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una reacción en el chat' : `reaccionó con ${d.e || ''} en el chat`; }
@@ -825,7 +830,7 @@
       <div class="chips-f">${['', ...nombres].map(n => `<button class="chip-f ${filtro === n ? 'on' : ''}" data-hfil="${esc(n)}">${n ? esc(n) : 'Todos'}</button>`).join('')}</div>
       ${vis.length ? `<div class="hist">${vis.map(({ r, txt }) => {
         const k = claveFila(r), anul = !r.local && S.anulados.has(k);
-        const falsa = !r.local && ['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones', 'miembro'].includes(r.tipo) && !(S.validas || new Set()).has(k);
+        const falsa = !r.local && ['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones', 'miembro', 'cancionapp'].includes(r.tipo) && !(S.validas || new Set()).has(k);
         const puede = admin && !r.local && !['clave', 'anular'].includes(r.tipo);
         return `<div class="hrow ${anul || falsa ? 'anul' : ''}" style="--mc:${colorMiembro(r.nombre)}">
           ${avatar(r.nombre, 34)}
@@ -840,8 +845,8 @@
     const out = [];
     const val = S.validas || new Set();
     (S.filasHist || []).forEach(r => {
-      if (['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones', 'miembro'].includes(r.tipo) && !val.has(claveFila(r)))
-        out.push({ t: r.t, k: claveFila(r), txt: `⚠️ Cambio rechazado: «${r.nombre}» intentó ${r.tipo === 'clave' ? 'tocar una contraseña' : r.tipo === 'caja' ? 'tocar la caja' : r.tipo === 'evento' ? 'tocar el calendario' : r.tipo === 'miembro' ? 'cambiar los miembros de la banda' : r.tipo === 'anular' ? 'anular un cambio' : 'usar el control maestro'} sin permiso` });
+      if (['clave', 'caja', 'anular', 'cuotacfg', 'evento', 'sesiones', 'miembro', 'cancionapp'].includes(r.tipo) && !val.has(claveFila(r)))
+        out.push({ t: r.t, k: claveFila(r), txt: `⚠️ Cambio rechazado: «${r.nombre}» intentó ${r.tipo === 'clave' ? 'tocar una contraseña' : r.tipo === 'caja' ? 'tocar la caja' : r.tipo === 'evento' ? 'tocar el calendario' : r.tipo === 'miembro' ? 'cambiar los miembros de la banda' : r.tipo === 'cancionapp' ? 'cambiar las canciones' : r.tipo === 'anular' ? 'anular un cambio' : 'usar el control maestro'} sin permiso` });
       if (r.tipo === 'alerta' && r.respuesta === 'fallos')
         out.push({ t: r.t, k: claveFila(r), txt: `🔐 ${r.detalle} contraseñas mal seguidas para entrar como ${r.ensayo}${r.nombre && r.nombre !== '(sin perfil)' && r.nombre !== r.ensayo ? ' (desde el móvil de ' + r.nombre + ')' : ''}` });
     });
@@ -1190,7 +1195,7 @@
     const filas = S.data.canciones.map(c => {
       const r = (S.progreso || {})[c.id] || {};
       const saben = ms.filter(m => r[m.nombre] && r[m.nombre].respuesta === 'sabe').length;
-      return `<tr><th><button class="lnk" data-song="${esc(c.id)}">${c.orden}. ${esc(c.titulo)}</button><small>${saben}/${ms.length} se la saben</small></th>
+      return `<tr><th><button class="lnk" data-song="${esc(c.id)}">${c.pos}. ${esc(c.titulo)}</button><small>${saben}/${ms.length} se la saben</small></th>
         ${ms.map(m => { const x = r[m.nombre]; const st = x && PROG[x.respuesta]; return `<td><span class="dot ${st ? st.chip : ''}" title="${esc(st ? st.label : 'Sin responder')}"></span></td>`; }).join('')}</tr>`;
     }).join('');
     const cuestan = S.data.canciones.map(c => ({ c, n: ms.filter(m => ((S.progreso || {})[c.id] || {})[m.nombre]?.respuesta === 'cuesta').length }))
@@ -2510,51 +2515,58 @@
     };
     if (!idDrive()) delete A.drive;
     if (!esAdmin()) delete A.maestro;
+    // Ordenado de lo más diario a lo menos: ensayar → aprender → herramientas → hablar → bolos → dinero → control
     const GRUPOS = [
-      ['musica', 'Ensayar', 'Reto, repertorio, práctica y asistencia', ['reto', 'semana', 'progreso', 'practica', 'ensayadas', 'estadisticas', 'fechas']],
-      ['herr', 'Herramientas y juegos', 'Escuela, juegos, metrónomo, afinador…', ['escuela', 'acordes', 'juegos', 'metronomo', 'afinador', 'transporte', 'grabadora']],
-      ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
-      ['bolos', 'Conciertos y difusión', 'Salas, redes, ficha y contactos', ['salas', 'redes', 'ficha', 'contactos']],
+      ['musica', 'Ensayar', 'Tu semana, fechas, reto, repertorio y asistencia', ['semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
+      ['aprender', 'Aprender', 'Escuela, acordes y juegos', ['escuela', 'acordes', 'juegos']],
+      ['herr', 'Herramientas', 'Metrónomo, afinador, transportador y grabadora', ['metronomo', 'afinador', 'transporte', 'grabadora']],
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, tablón, votaciones, fotos y Drive' : 'Ideas, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'avisos', 'votos', 'galeria', 'drive']],
+      ['bolos', 'Conciertos y difusión', 'Salas, ficha pública, redes y contactos', ['salas', 'ficha', 'redes', 'contactos']],
+      ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
     ];
     const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
     // Lo que necesita tu atención ahora
+    // [apartado, emoji, qué hay que hacer, detalle, urgente]
     const ahora = [];
     const nChat = CHAT_ON ? chatNoLeidos() : 0;
-    if (nChat) ahora.push(['chat', (S.chat || []).some(m => m.t > chatVisto() && meMencionan(m)) ? '📣 Te han mencionado' : `💬 ${nChat} mensaje${nChat > 1 ? 's' : ''} nuevo${nChat > 1 ? 's' : ''}`]);
-    if (yo && S.cuotaCfg && cuotasPendientes(yo).length) ahora.push(['cuotas', '💶 Cuota pendiente']);
-    try { if (yo && !retoCumplido(yo, semanaISO())) ahora.push(['reto', '🏁 Reto de la semana']); } catch { /* sin datos */ }
-    if (nAbiertasFechas) ahora.push(['fechas', `🗓️ Votar fechas (${nAbiertasFechas})`]);
-    if (abiertas) ahora.push(['votos', `🗳️ ${abiertas} votación${abiertas > 1 ? 'es' : ''}`]);
+    if (nChat) ahora.push(['chat', '💬', (S.chat || []).some(m => m.t > chatVisto() && meMencionan(m)) ? 'Te han mencionado en el chat' : `${nChat} mensaje${nChat > 1 ? 's' : ''} nuevo${nChat > 1 ? 's' : ''}`, 'Chat de la banda', true]);
+    if (yo && S.cuotaCfg && cuotasPendientes(yo).length) { const p = cuotasPendientes(yo); ahora.push(['cuotas', '💶', `Pagar la cuota de ${p.map(nombreMes).join(', ')}`, `${euros((S.cuotaCfg.importe || 0) * p.length)} · toca para avisar a ${ADMIN()} cuando la pagues`, true]); }
+    if (nAbiertasFechas) ahora.push(['fechas', '🗓️', `Votar fechas de ensayo`, `${nAbiertasFechas} votación${nAbiertasFechas > 1 ? 'es' : ''} abierta${nAbiertasFechas > 1 ? 's' : ''}`, true]);
+    if (abiertas) ahora.push(['votos', '🗳️', `Votar canciones`, `${abiertas} votación${abiertas > 1 ? 'es' : ''} abierta${abiertas > 1 ? 's' : ''}`, true]);
     const misPosts = S.posts.filter(p => p.estado !== 'hecho' && p.quien === yo).length;
-    if (misPosts) ahora.push(['redes', `📣 Te toca publicar (${misPosts})`]);
+    if (misPosts) ahora.push(['redes', '📣', 'Te toca publicar en redes', `${misPosts} publicación${misPosts > 1 ? 'es' : ''}`, true]);
     const tengo = S.prestamos.filter(p => p.estado !== 'devuelto' && p.a === yo).length;
-    if (tengo) ahora.push(['prestamos', `🔁 Tienes ${tengo} cosa${tengo > 1 ? 's' : ''} de otros`]);
-    if (yo && !(S.equipo || {})[yo]) ahora.push(['equipo', '🎛️ Pon tu equipo']);
-    if ([11, 0].includes(new Date().getMonth()) && store.get('wrappedVisto', 0) !== new Date().getFullYear()) ahora.unshift(['wrapped', '🎁 Resakon Wrapped']);
+    if (tengo) ahora.push(['prestamos', '🔁', `Devolver lo que te han prestado`, `${tengo} cosa${tengo > 1 ? 's' : ''} de otros`, false]);
+    try { if (yo && !retoCumplido(yo, semanaISO())) ahora.push(['reto', '🏁', 'Reto de la semana', retoDe(semanaISO()).t, false]); } catch { /* sin datos */ }
+    if (yo && !(S.equipo || {})[yo]) ahora.push(['equipo', '🎛️', 'Pon tu equipo', 'Para saber qué lleva cada uno', false]);
+    if ([11, 0].includes(new Date().getMonth()) && store.get('wrappedVisto', 0) !== new Date().getFullYear()) ahora.push(['wrapped', '🎁', 'Resakon Wrapped', 'Vuestro año en números', false]);
+    const pendDe = (ids) => ahora.filter(x => ids.includes(x[0])).length;
     // Accesos rápidos: los 4 que más usas
     const uso = store.get('usoSec', {});
     const rapidos = Object.keys(A).sort((a, b) => (uso[b] || 0) - (uso[a] || 0) || ['progreso', 'afinador', 'caja', 'equipo'].indexOf(b) - ['progreso', 'afinador', 'caja', 'equipo'].indexOf(a)).slice(0, 4);
     const abiertos = store.get('gruposBanda', []);
+    const verTodo = S.pendTodo || ahora.length <= 4;
     return `<header class="top"><h1 class="h-title">Banda</h1></header>
+      ${ahora.length ? `<div class="section-label"><span>Pendiente para ti</span><small>${ahora.length}</small></div>
+        <div class="pend">${(verTodo ? ahora : ahora.slice(0, 3)).map(([id, e, t, sub, urg]) => `<button class="pend-it ${urg ? 'urg' : ''}" data-sec="${id}"><span class="pend-e">${e}</span><span class="pend-t"><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="g-chev2">›</span></button>`).join('')}
+        ${verTodo ? '' : `<button class="lnk pend-mas" data-act="pend-todo">Ver ${ahora.length - 3} más</button>`}</div>`
+        : `<div class="pend-ok">✅ Nada pendiente. ¡A tocar!</div>`}
       ${tarjetaSemana()}
-      ${avisoCuota()}
-      ${S.avisos.length ? `<div class="section-label"><span>Tablón</span>${S.avisos.length > 2 ? '<small><button class="lnk" data-sec="avisos">Ver todo</button></small>' : ''}</div>${S.avisos.slice(0, 2).map(tarjetaAviso).join('')}` : ''}
-      ${ahora.length ? `<div class="section-label"><span>Pendiente para ti</span></div><div class="ahora">${ahora.map(([id, t]) => `<button class="chip-ahora" data-sec="${id}">${esc(t)}</button>`).join('')}</div>` : ''}
+      ${S.avisos.length ? `<div class="section-label"><span>Tablón</span>${S.avisos.length > 1 ? `<small><button class="lnk" data-sec="avisos">Ver los ${S.avisos.length}</button></small>` : ''}</div>${S.avisos.slice(0, 1).map(tarjetaAviso).join('')}` : ''}
       <div class="section-label"><span>Lo que más usas</span></div>
       <div class="rapidos">${rapidos.map(id => `<button class="rapido" data-sec="${id}" aria-label="${esc(A[id][0])}">${ico(id)}<b>${esc(A[id][0])}</b></button>`).join('')}</div>
       <div class="section-label"><span>Todo</span></div>
       <div class="grupos">${GRUPOS.map(([g, titulo, sub, ids]) => { const vis = ids.filter(id => A[id]); if (!vis.length) return '';
         return `<details class="grupo" data-grupo="${g}" ${abiertos.includes(g) ? 'open' : ''}>
-          <summary><span class="g-ico g-${g}">${ico(vis[0])}</span><span class="g-t"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span><span class="g-n">${vis.length}</span><span class="g-chev">›</span></summary>
+          <summary><span class="g-ico g-${g}">${ico(vis[0])}</span><span class="g-t"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span>${pendDe(vis) ? `<span class="g-n pend-n" title="Cosas pendientes">${pendDe(vis)}</span>` : ''}<span class="g-chev">›</span></summary>
           <div class="g-lista">${vis.map(id => `<button class="g-item" data-sec="${id}" aria-label="${esc(A[id][0] + ': ' + A[id][1])}">${ico(id)}<span class="g-it"><b>${esc(A[id][0])}</b><small>${esc(A[id][1])}</small></span><span class="g-chev2">›</span></button>`).join('')}</div>
         </details>`; }).join('')}</div>`;
   }
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -4167,7 +4179,7 @@
         <label>🔁 Qué hay que repasar<textarea id="acta-repasar" rows="3">${esc(a.repasar || '')}</textarea></label>
         <label>📝 Deberes (quién practica qué)<textarea id="acta-deberes" rows="3" placeholder="Juan: el solo de By the Way a 0,75×…">${esc(a.deberes || '')}</textarea></label>
         <div class="lbl">🎵 Canciones que se ensayaron</div>
-        <div id="acta-canc" class="checks">${S.data.canciones.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}" ${sel.has(c.id) ? 'checked' : ''}><span>${c.orden}. ${esc(c.titulo)}</span></label>`).join('')}</div>
+        <div id="acta-canc" class="checks">${S.data.canciones.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}" ${sel.has(c.id) ? 'checked' : ''}><span>${c.pos}. ${esc(c.titulo)}</span></label>`).join('')}</div>
         <button class="btn" data-act="acta-guardar">${S.guardando ? 'Guardando…' : 'Guardar acta'}</button>
       </form></div>`;
   }
@@ -4332,10 +4344,10 @@
   }
 
   /* ---------------- Edición del calendario (solo Samuel, firmado con su contraseña maestra) ---------------- */
-  function aplicarEventosApp(ops) {
+  function aplicarEventosApp(ops, opsC = []) {
     if (!S.raw) return;
     const base = S.raw.eventos || [];
-    if (!ops.length && !S.eventosAppAplicados) return;
+    if (!ops.length && !opsC.length && !S.eventosAppAplicados) return;
     const mapa = new Map();
     base.forEach(r => { const f = parseFecha(r.fecha); if (!f) return; const id = `h:${f} ${parseHora(r.inicio || r.hora || r.hora_inicio) || ''}`.trim(); mapa.set(id, { ...r, _id: id }); });
     ops.forEach(o => {
@@ -4343,8 +4355,67 @@
       const prev = mapa.get(o.id) || {};
       mapa.set(o.id, { ...prev, ...o.ev, _id: o.id });
     });
-    S.eventosAppAplicados = ops.length > 0;
-    S.data = normalizar({ ...S.raw, eventos: [...mapa.values()] });
+    S.eventosAppAplicados = ops.length > 0 || opsC.length > 0;
+    S.data = normalizar({ ...S.raw, eventos: [...mapa.values()], canciones: aplicarCancionesApp(S.raw.canciones || [], opsC) });
+  }
+  const ESTADOS_CANCION = [['', '— Sin etiqueta —'], ['Imprescindible', 'Imprescindible'], ['Nueva', 'Nueva'], ['Repasar', 'Repasar'], ['En pausa', 'En pausa']];
+  function seccionGestionCanciones() {
+    if (!puedeEditar()) return '<p class="empty-state">Solo Samuel puede cambiar las canciones.</p>';
+    const cs = S.data.canciones;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Canciones del setlist</h1>
+      <p class="hint" style="margin-top:0">Añade, cambia, quita o reordena. Cada cambio pide tu contraseña maestra, sale en el Historial y se puede anular desde el Control maestro.</p>
+      <button class="btn" data-gcan="nueva" style="margin:6px 0 12px">＋ Añadir canción</button>
+      <div class="gcan">${cs.map((c, i) => `<div class="gcan-it"><span class="gcan-n">${i + 1}</span>
+        <span class="rt"><b>${esc(c.titulo)}</b><small>${esc(c.artista || '')}${c.estado ? ' · ' + esc(c.estado) : ''}${c.app ? ' · añadida en la app' : ''}</small></span>
+        <button class="icon-btn" data-gmov="${esc(c.id)}|-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(c.titulo)}">↑</button>
+        <button class="icon-btn" data-gmov="${esc(c.id)}|1" ${i === cs.length - 1 ? 'disabled' : ''} aria-label="Bajar ${esc(c.titulo)}">↓</button>
+        <button class="icon-btn" data-gcan="${esc(c.id)}" aria-label="Editar ${esc(c.titulo)}">✎</button></div>`).join('')}</div>
+      <p class="hint">Si quitas una canción, desaparece del setlist y de los ensayos, pero lo que hizo la banda con ella (me la sé, notas, comentarios) se queda guardado: si la vuelves a añadir con el mismo título, vuelve todo. Las canciones de la hoja de Google también se pueden cambiar aquí; la hoja no se toca.</p>`;
+  }
+  function editorCancion(id) {
+    const c = id === 'nueva' ? null : cancion(id);
+    formModal(c ? 'Editar canción' : 'Nueva canción', [
+      { k: 'titulo', label: 'Título', req: true, ph: 'Ej.: Sin documentos', max: 80 },
+      { k: 'artista', label: 'Grupo o artista', ph: 'Ej.: Los Rodríguez (o «Resakon» si es nuestra)', max: 80 },
+      { k: 'estado', label: 'Etiqueta', type: 'select', opts: ESTADOS_CANCION },
+      { k: 'tono', label: 'Tono', ph: 'Ej.: Am, Original, -1…', max: 20 },
+      { k: 'bpm', label: 'Tempo (bpm)', type: 'number', ph: '120' },
+      { k: 'duracion', label: 'Duración', ph: '3:45', max: 8 },
+      { k: 'explicacion', label: 'Cómo la tocamos', type: 'textarea', ph: 'Estructura, quién empieza, detalles…' },
+      { k: 'letra', label: 'Letra y acordes (opcional)', type: 'textarea', ph: 'Acordes encima de la letra o entre corchetes: [Am]' }
+    ], c || {}, async (v) => {
+      v.titulo = String(v.titulo || '').trim();
+      if (!c && S.data.canciones.some(x => x.id === slug(v.titulo))) return toast('Ya hay una canción con ese título');
+      await guardarCancion(c ? 'edit' : 'add', c ? c.id : slug(v.titulo), v);
+    }, c ? () => guardarCancion('del', c.id, {}) : null);
+  }
+  async function guardarCancion(op, id, datos) {
+    if (S.guardando) return;
+    try {
+      const f = await firmaMaestra();
+      S.guardando = true;
+      setSesion(ADMIN(), f.av, true);
+      await enviarRespuesta({ tipo: 'cancionapp', ensayo: id, respuesta: op, detalle: JSON.stringify({ ...(op === 'orden' ? { ids: datos.ids } : { c: op === 'del' ? {} : datos }), ...f }) });
+      procesarRespuestas();
+      if (op === 'del' && S.detalle && S.detalle.tipo === 'cancion' && S.detalle.id === id) S.detalle = { tipo: 'seccion', id: 'gcanciones' };
+      toast(op === 'add' ? `«${datos.titulo}» añadida al setlist 🎵` : op === 'del' ? 'Canción quitada' : op === 'orden' ? 'Orden guardado' : 'Canción guardada');
+    } catch (e) { if (e && e.message !== 'cancelado') toast('No se pudo guardar: ' + (e.message || e)); }
+    S.guardando = false; renderPanel(true); render();
+  }
+  // Canciones: las de la hoja + lo que Samuel añade, cambia, quita o reordena desde la app (firmado)
+  function aplicarCancionesApp(base, ops) {
+    if (!ops.length) return base;
+    const lista = base.map((c, i) => ({ ...c, _id: slug(String(c.titulo || c.cancion || '')), orden: parseInt(c.orden, 10) || i + 1 })).filter(c => c._id);
+    const limpia = (c) => { const o = {}; ['titulo', 'artista', 'tono', 'bpm', 'duracion', 'estado', 'explicacion', 'letra'].forEach(k => { if (c[k] !== undefined) o[k] = String(c[k]).slice(0, k === 'letra' ? 8000 : k === 'explicacion' ? 1000 : 80); }); return o; };
+    ops.forEach(o => {
+      const i = lista.findIndex(c => c._id === o.id);
+      if (o.op === 'del') { if (i >= 0) lista.splice(i, 1); return; }
+      if (o.op === 'orden') { (o.ids || []).forEach((id, k) => { const c = lista.find(x => x._id === id); if (c) c.orden = k + 1; }); return; }
+      const datos = limpia(o.c || {});
+      if (i >= 0) lista[i] = { ...lista[i], ...datos, _id: o.id };
+      else if (datos.titulo) lista.push({ ...datos, _id: o.id, _app: true, orden: Math.max(0, ...lista.map(c => c.orden || 0)) + 1 });
+    });
+    return lista.sort((a, b) => a.orden - b.orden);
   }
   const puedeEditar = () => esAdmin() && respuestasOK();
   const editor = () => puedeEditar();
@@ -4437,7 +4508,7 @@
         <label>Tipo<select id="f-tipo">${['Ensayo', 'Concierto'].map(t => `<option ${norm(base.tipoLabel) === norm(t) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Lugar<input id="f-lugar" type="text" value="${esc(base.lugar)}" placeholder="Local de ensayo"></label>
         <div class="lbl">Canciones a preparar <button type="button" class="mini" data-act="todas">Todas</button><button type="button" class="mini" data-act="ninguna">Ninguna</button></div>
-        <div id="f-canciones" class="checks">${S.data.canciones.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.titulo)}" ${sel.has(c.id) ? 'checked' : ''}><span>${c.orden}. ${esc(c.titulo)}</span></label>`).join('')}</div>
+        <div id="f-canciones" class="checks">${S.data.canciones.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.titulo)}" ${sel.has(c.id) ? 'checked' : ''}><span>${c.pos}. ${esc(c.titulo)}</span></label>`).join('')}</div>
         <label>Notas<textarea id="f-notas" rows="3" placeholder="Traed afinadores…">${esc(base.notas)}</textarea></label>
         <button class="btn" data-act="guardar-ev">${S.guardando ? 'Guardando…' : 'Guardar'}</button>
       </form>
@@ -4643,7 +4714,7 @@
     let h = 0; for (const ch of c.titulo + c.artista) h = (h * 31 + ch.charCodeAt(0)) % 360;
     const ini = c.titulo.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
     const fondo = `linear-gradient(135deg, hsl(${h} 75% 55%), hsl(${(h + 50) % 360} 80% 42%))`;
-    return `<span class="portada" data-portada="${esc(c.id)}" style="background:${fondo}"><i>${esc(ini)}</i>${url ? `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<em>${c.orden}</em></span>`;
+    return `<span class="portada" data-portada="${esc(c.id)}" style="background:${fondo}"><i>${esc(ini)}</i>${url ? `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<em>${c.pos}</em></span>`;
   }
   let portadasEnCurso = false; const portadasIntentadas = new Set();
   async function cargarPortadas() {
@@ -4767,7 +4838,7 @@
     }
 
     const dTotal = duracionSet(S.data.canciones.map(c => c.id));
-    html += `<div class="section-label"><span>Setlist · ${S.data.canciones.length} canciones${dTotal.musica ? ' · ' + fmtDur(dTotal.total) : ''}</span>${inst ? `<small>Tu instrumento: ${esc(INSTR_BY_ID[inst]?.label || '')}</small>` : ''}</div>`;
+    html += `<div class="section-label"><span>Setlist · ${S.data.canciones.length} canciones${dTotal.musica ? ' · ' + fmtDur(dTotal.total) : ''}</span>${puedeEditar() ? '<small><button class="lnk" data-sec="gcanciones">✎ Añadir o quitar</button></small>' : inst ? `<small>Tu instrumento: ${esc(INSTR_BY_ID[inst]?.label || '')}</small>` : ''}</div>`;
     if (S.cargando && S.origen === 'ejemplo') return html + esqueleto(6);
     if (!S.data.canciones.length) return html + `<p class="empty-state">Todavía no hay canciones.</p>`;
     if (S.data.canciones.length > 6) html += `<div class="buscador"><input class="inp" id="buscar-cancion" type="search" inputmode="search" autocomplete="off" placeholder="Buscar canción o grupo…" aria-label="Buscar canción o grupo" value="${esc(S.busca || '')}"><span class="busca-n" id="busca-n"></span></div>`;
@@ -4978,7 +5049,7 @@
     return `<div class="panel-inner">
       <button class="back" data-act="close">${svg('back')} Volver</button>
       <div class="detail-head">
-        <div class="num">Canción ${c.orden} del setlist</div>
+        <div class="num">Canción ${S.data.canciones.indexOf(c) + 1} del setlist${puedeEditar() ? ` · <button class="lnk" data-gcan="${esc(c.id)}">✎ Editar</button>` : ''}</div>
         <h1>${esc(c.titulo)}</h1>
         <div class="a">${esc(c.artista)}</div>
         ${chips ? `<div class="chips">${chips}</div>` : ''}
@@ -5022,7 +5093,7 @@
     const gig = e.tipo === 'concierto';
     const lista = e.cancionesTexto.map(t => {
       const c = S.data.canciones.find(x => x.id === slug(t)) || S.data.canciones.find(x => String(x.orden) === t) || S.data.canciones.find(x => x.id.startsWith(slug(t)));
-      return c ? `<li><button class="song" data-song="${esc(c.id)}"><span class="num">${c.orden}</span><span><div class="t">${esc(c.titulo)}</div><div class="a">${esc(c.artista)}</div></span><span class="chev">›</span></button></li>`
+      return c ? `<li><button class="song" data-song="${esc(c.id)}"><span class="num">${c.pos}</span><span><div class="t">${esc(c.titulo)}</div><div class="a">${esc(c.artista)}</div></span><span class="chev">›</span></button></li>`
                : `<li><div class="song"><span class="num">·</span><span><div class="t">${esc(t)}</div><div class="a">No está en el setlist</div></span><span></span></div></li>`;
     }).join('');
     return `<div class="panel-inner">
@@ -5441,6 +5512,13 @@
     if (d.caja) { if (esAdmin()) editorCaja(d.caja); return; }
     if (d.juego) { abrirDetalle('juego', d.juego); return; }
     if (d.pushchat) { S.perfil.pushChat = d.pushchat; guardarPerfil(); activarPush(false); render(); return; }
+    if (d.gcan) { editorCancion(d.gcan); return; }
+    if (d.gmov) {
+      const [id, dir] = d.gmov.split('|'), ids = S.data.canciones.map(c => c.id), i = ids.indexOf(id), j = i + +dir;
+      if (i < 0 || j < 0 || j >= ids.length) return;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      guardarCancion('orden', 'orden', { ids }); return;
+    }
     if (d.mbedit) { S.mbEdit = d.mbedit; renderPanel(true); return; }
     if (d.mbdel) { if (d.mbdel !== ADMIN() && confirm(`¿Quitar a ${d.mbdel} de la banda?\n\nDejará de salir en la app. Sus asistencias, votos y demás se quedan guardados y puedes volver a añadirlo cuando quieras.`)) guardarMiembro('del', d.mbdel, {}); return; }
     if (d.jgtab) { S.jgTab = d.jgtab; renderPanel(true); return; }
@@ -5599,6 +5677,7 @@
     switch (d.act) {
       case 'refresh': if (!S.cargando) cargar(true); comprobarVersion(true); break;
       case 'close': cerrarDetalle(); break;
+      case 'pend-todo': S.pendTodo = true; render(); break;
       case 'idea-mias': S.ideaMias = !S.ideaMias; renderPanel(true); break;
       case 'idea-aparcadas': S.ideaVerAparcadas = !S.ideaVerAparcadas; renderPanel(true); break;
       case 'reparar': store.set('cache', null); toast('Copia local borrada: descargando de nuevo…'); S.view = 'setlist'; cargar(true); break;

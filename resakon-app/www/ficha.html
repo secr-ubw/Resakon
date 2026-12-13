@@ -114,7 +114,7 @@
       };
     })();
     function procesarSeguridad(todas) {
-      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], validas = new Set();
+      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], cancionOps = [], validas = new Set();
       const ok = (r) => validas.add(claveFila(r));
       let cuotaCfg = null, cierreGlobal = 0;
       const admin = ADMIN();
@@ -143,6 +143,9 @@
         } else if (r.tipo === 'evento' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+        } else if (r.tipo === 'cancionapp' && r.nombre === admin) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, k: claveFila(r) });
         } else if (r.tipo === 'miembro' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
@@ -158,7 +161,7 @@
           }
         }
       }
-      return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)) };
+      return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
     }
     // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
     function aplicarMiembros(base, ops) {
