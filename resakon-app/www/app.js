@@ -1009,6 +1009,26 @@
     finally { S.guardando = false; render(); }
   }
 
+  // Guardar (o cambiar) solo el comentario, manteniendo la respuesta que ya tenías
+  function guardarNotaAsis() {
+    const e = S.detalle && evento(S.detalle.id); if (!e || S.guardando) return;
+    const mia = ((S.asis || {})[claveEv(e)] || {})[S.perfil.nombre];
+    const nota = (document.getElementById('rsvp-nota')?.value || '').trim();
+    if (!mia) { toast('Primero elige Voy, Llego tarde o No puedo'); document.querySelector('.rsvp')?.classList.add('avisa'); setTimeout(() => document.querySelector('.rsvp')?.classList.remove('avisa'), 900); return; }
+    S.guardando = true; toast('Guardando comentario…');
+    enviarRespuesta({ tipo: 'asistencia', ensayo: claveEv(e), respuesta: mia.respuesta, detalle: nota })
+      .then(() => { S.rsvpBorrador = null; toast(nota ? '💬 Comentario guardado' : 'Comentario quitado'); })
+      .catch(err => toast('No se pudo enviar: ' + err.message))
+      .finally(() => { S.guardando = false; render(); });
+  }
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'rsvp-nota') return;
+    const ev = S.detalle && evento(S.detalle.id); if (!ev) return;
+    S.rsvpBorrador = { ev: claveEv(ev), txt: e.target.value };       // que no se borre si la pantalla se actualiza
+    const b = document.getElementById('rsvp-nota-b'); if (b) b.hidden = e.target.value.trim() === (e.target.dataset.guardado || '').trim();
+  });
+  document.addEventListener('keydown', (e) => { if (e.target.id === 'rsvp-nota' && e.key === 'Enter') { e.preventDefault(); guardarNotaAsis(); } });
+
   function bloqueAsistencia(e) {
     if (!respuestasOK()) return '';
     const r = (S.asis || {})[claveEv(e)] || {};
@@ -1024,7 +1044,11 @@
     return `
       ${!pasado && S.perfil.nombre ? `<div class="section-label"><span>¿Vienes, ${esc(apodoDe(S.perfil.nombre))}?</span></div>
       <div class="rsvp">${Object.entries(ESTADOS).map(([k, v]) => `<button class="${mia && mia.respuesta === k ? 'on ' + v.chip : ''}" data-rsvp="${k}">${v.icon} ${v.label}</button>`).join('')}</div>
-      <input id="rsvp-nota" class="inp" style="margin-top:8px" placeholder="Comentario opcional (p. ej. llego a las 19:00)" value="${esc(mia ? mia.detalle : '')}">` : ''}
+      <div class="rsvp-nota">
+        <input id="rsvp-nota" class="inp" maxlength="200" enterkeyhint="send" placeholder="Comentario opcional (p. ej. llego a las 19:00)" value="${esc(S.rsvpBorrador && S.rsvpBorrador.ev === claveEv(e) ? S.rsvpBorrador.txt : (mia ? mia.detalle : ''))}" data-guardado="${esc(mia ? mia.detalle : '')}">
+        <button class="btn" data-act="rsvp-nota" id="rsvp-nota-b" ${S.rsvpBorrador && S.rsvpBorrador.ev === claveEv(e) && S.rsvpBorrador.txt !== (mia ? mia.detalle : '') ? '' : 'hidden'}>Guardar</button>
+      </div>
+      <small class="hint" id="rsvp-nota-h">${mia ? (mia.detalle ? '💬 Tu comentario está guardado. Cámbialo y pulsa «Guardar».' : 'Escribe y pulsa «Guardar» (o Intro).') : 'Primero elige Voy, Llego tarde o No puedo; el comentario se guarda con tu respuesta.'}</small>` : ''}
       <div class="section-label"><span>Asistencia</span><small>${van} de ${total} confirmados</small></div>
       <div class="att-list">${filas}</div>`;
   }
@@ -5637,7 +5661,7 @@
       const nota = (document.getElementById('rsvp-nota')?.value || '').trim();
       S.guardando = true;
       enviarRespuesta({ tipo: 'asistencia', ensayo: claveEv(e), respuesta: d.rsvp, detalle: nota })
-        .then(() => { toast(d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'); if (d.rsvp !== 'no' && window.ARTE) ARTE.sonido(d.rsvp === 'si' ? 'acorde' : 'nota'); })
+        .then(() => { S.rsvpBorrador = null; toast(d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'); if (d.rsvp !== 'no' && window.ARTE) ARTE.sonido(d.rsvp === 'si' ? 'acorde' : 'nota'); })
         .catch(err => toast('No se pudo enviar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
@@ -5680,6 +5704,7 @@
       case 'pend-todo': S.pendTodo = true; render(); break;
       case 'idea-mias': S.ideaMias = !S.ideaMias; renderPanel(true); break;
       case 'idea-aparcadas': S.ideaVerAparcadas = !S.ideaVerAparcadas; renderPanel(true); break;
+      case 'rsvp-nota': guardarNotaAsis(); break;
       case 'reparar': store.set('cache', null); toast('Copia local borrada: descargando de nuevo…'); S.view = 'setlist'; cargar(true); break;
       case 'mes-1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() - 1, 1); S.diaSel = null; render(); break;
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
