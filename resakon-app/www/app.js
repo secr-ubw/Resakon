@@ -76,8 +76,10 @@
   }
 
   let toastTimer;
+  let colaAviso = 0;          // hora en que algo se quedó guardado sin red (para avisarlo en el siguiente mensaje)
   function toast(msg) {
     const t = $('#toast');
+    if (colaAviso && Date.now() - colaAviso < 2500 && !/^(📴|No se pudo|📶)/.test(msg)) { msg = msg + ' · 📴 sin red: se enviará al volver la conexión'; colaAviso = 0; }
     t.textContent = msg; t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
   }
@@ -302,7 +304,7 @@
       try { comprobarNovedades(); } catch (e) { console.warn(e); }
       try { avisarNuevosChat(); } catch (e) { console.warn(e); }
       try { apuntarRetoAuto(); } catch (e) { console.warn(e); }
-      setTimeout(() => reenviarPendientes(false).catch(() => {}), 1500);
+      setTimeout(() => vaciarCola().catch(() => {}).then(() => reenviarPendientes(false)).catch(() => {}), 800);
       if (manual) toast(fallos.length ? 'Actualizado (alguna pestaña no cargó)' : 'Actualizado');
     } catch (err) {
       S.ultimoError = err.message;
@@ -310,7 +312,7 @@
       if (c) { S.raw = c.raw; S.data = normalizar(c.raw); S.actualizado = c.t; S.origen = 'cache'; }
       else { S.raw = DEF; S.data = normalizar(DEF); S.origen = 'ejemplo'; }
       procesarRespuestas();
-      toast('No se pudo actualizar: ' + err.message);
+      toast(!navigator.onLine ? '📴 Sin conexión: te enseño lo último que se guardó' : 'No se pudo actualizar: ' + err.message);
       console.warn('Error cargando datos', err);
     } finally {
       S.cargando = false;
@@ -370,7 +372,7 @@
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
@@ -388,9 +390,11 @@
       if (r.tipo === 'acta' && r.ensayo) actas[r.ensayo] = r;
       if (r.tipo === 'entradas' && r.ensayo) (entradas[r.ensayo] = entradas[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'tarea' && r.ensayo) ((tareas[r.ensayo] = tareas[r.ensayo] || {})[r.respuesta] = r);
+      if (r.tipo === 'prep' && r.ensayo) (prep[r.ensayo] = prep[r.ensayo] || []).push(r);
+      if (r.tipo === 'viaje' && r.ensayo) (viaje[r.ensayo] = viaje[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -409,11 +413,14 @@
     if (!todo.nombre) throw new Error('Elige quién eres en la pestaña Yo');
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(todo)) if (f.campos[k]) body.append(f.campos[k], v);
-    await postFormulario(f, body);
+    let cola = !navigator.onLine;
+    if (!cola) { try { await postFormulario(f, body); } catch (err) { if (esFalloRed(err)) cola = true; else throw err; } }
     const loc = store.get('misRespuestas', []);
-    loc.push({ ...todo, t: Date.now(), ult: Date.now(), env: 1 });
-    store.set('misRespuestas', loc.slice(-150));
+    loc.push({ ...todo, t: Date.now(), ult: Date.now(), env: cola ? 0 : 1, ...(cola ? { cola: 1 } : {}) });
+    store.set('misRespuestas', loc.filter((l, i) => l.cola || i >= loc.length - 150));
+    if (cola) { colaAviso = Date.now(); setTimeout(() => { if (colaAviso) toast('📴 Sin red: guardado en el móvil, se enviará al volver la conexión'); colaAviso = 0; }, 700); }
     procesarRespuestas();
+    return { cola };
   }
 
   async function postFormulario(f, body) {
@@ -431,6 +438,7 @@
     ((S.raw && S.raw.respuestas) || []).forEach(r => { const k = firmaResp({ nombre: r.nombre, tipo: r.tipo, ensayo: r.ensayo, respuesta: r.respuesta, detalle: r.detalle }); enHoja[k] = (enHoja[k] || 0) + 1; });
     const ahora = Date.now();
     return store.get('misRespuestas', []).filter(l => {
+      if (l.cola) return false;                    // lo apuntado sin red lo envía vaciarCola()
       const k = firmaResp(l);
       if (enHoja[k]) { enHoja[k]--; return false; }
       return ahora - (l.t || 0) > 6 * 60000;      // Google tarda unos minutos en publicar
@@ -835,6 +843,8 @@
       case 'alerta': return `falló ${r.detalle} veces la contraseña de ${r.ensayo}`;
       case 'evento': { const d = (leerJSON(r.detalle) || {}).ev || {}; const que = `${d.tipo || 'ensayo'} del ${d.fecha || '?'}${d.inicio ? ' a las ' + d.inicio : ''}`.toLowerCase(); return R === 'del' ? 'borró un ensayo del calendario' : R === 'edit' ? `cambió el ${que}` : `añadió al calendario: ${que}`; }
       case 'entradas': return `apuntó ${R} entradas vendidas para ${nombreEvento(r.ensayo)}`;
+      case 'prep': { const d = leerJSON(r.detalle) || {}; const q = d.t || String(d.k || '').replace(/-/g, ' '); return ({ add: `añadió «${q}» al material de`, del: `quitó «${q}» del material de`, listo: `marcó como listo «${q}» para`, pendiente: `desmarcó «${q}» para`, llevo: `se apuntó a llevar «${q}» a`, suelto: `dejó de llevar «${q}» a` }[R] || 'cambió el material de') + ' ' + nombreEvento(r.ensayo); }
+      case 'viaje': { const d = leerJSON(r.detalle) || {}; return (R === 'coche' ? `lleva coche (${d.plazas || '?'} plazas) a` : R === 'con' ? `va con ${d.con || '?'} a` : R === 'necesito' ? 'necesita que le lleven a' : 'va por su cuenta a') + ' ' + nombreEvento(r.ensayo); }
       case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
       case 'clave': {
         const d = leerJSON(r.detalle) || {};
@@ -2574,6 +2584,7 @@
       cuotas: ['Cuotas', S.cuotaCfg ? (yo && cuotasPendientes(yo).length ? '⚠️ Te falta pagar' : 'Al día') : 'Sin configurar'],
       equipo: ['Equipo', `${conEquipo}/${ms.length} lo han puesto`],
       prestamos: ['Préstamos', prestados ? `${prestados} cosa${prestados > 1 ? 's' : ''} prestada${prestados > 1 ? 's' : ''}` : 'Todo en su sitio'],
+      conc: ['Próximo concierto', (() => { const e = proximoConcierto(); if (!e) return 'Ninguno a la vista'; const p = prepConcierto(e); return `${p.dias === 0 ? '¡Hoy!' : p.dias === 1 ? 'Mañana' : 'En ' + p.dias + ' días'} · ${p.pct}% preparado`; })()],
       salas: ['Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`],
       redes: ['Redes', (porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente') + ' · @' + IG_BANDA()],
       ficha: ['Ficha pública', 'Para salas y redes'],
@@ -2598,7 +2609,7 @@
       ['aprender', 'Aprender', 'Escuela, acordes y juegos', ['escuela', 'acordes', 'juegos']],
       ['herr', 'Herramientas', 'Metrónomo, afinador, transportador y grabadora', ['metronomo', 'afinador', 'transporte', 'grabadora']],
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
-      ['bolos', 'Conciertos', 'Salas, ficha pública, redes y contactos', ['salas', 'ficha', 'redes', 'contactos']],
+      ['bolos', 'Conciertos', 'Cuenta atrás, salas, ficha pública, redes y contactos', ['conc', 'salas', 'ficha', 'redes', 'contactos']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
     ];
@@ -2645,7 +2656,7 @@
       </div>`;
   }
   // Palabras extra para encontrar cada apartado con el buscador
-  const BUSCA_EXTRA = { hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
+  const BUSCA_EXTRA = { conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
   function seccionGrupo(g) {
     if (!S._banda) vistaBanda();
     const { A, GRUPOS, ahora } = S._banda;
@@ -2667,7 +2678,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -3166,7 +3177,7 @@
   }
 
   /* ---------- Reparto de tareas ---------- */
-  const TAREAS_CONCIERTO = ['Conducir / llevar a la gente', 'Llevar regleta y alargador', 'Cables y pilas de repuesto', 'Agua para la banda', 'Hablar con la sala (horarios, pruebas)', 'Fotos y vídeo del concierto'];
+  const TAREAS_CONCIERTO = ['Hablar con la sala (horarios, pruebas)', 'Fotos y vídeo del concierto', 'Montar y recoger el escenario'];
   function tareasDe(e) { return e.tareas && e.tareas.length ? e.tareas : (e.tipo === 'concierto' ? TAREAS_CONCIERTO : []); }
   function bloqueTareas(e) {
     const ts = tareasDe(e); if (!ts.length) return '';
@@ -4817,6 +4828,7 @@
   /* ---------- Widget de Android «Próximo ensayo»: la app le deja los próximos ensayos ---------- */
   let widgetUltimo = '';
   function actualizarWidget() {
+    actualizarCalNativo();
     if (!isNative || !S.perfil.nombre) return;
     const P = plugin('Preferences'); if (!P) return;
     try {
@@ -4825,20 +4837,260 @@
         const a = (S.asis || {})[claveEv(e)] || {};
         return { fecha: e.fecha, inicio: e.inicio || '', fin: e.fin || '', lugar: e.lugar || '', concierto: e.tipo === 'concierto', van: Object.values(a).filter(r => r.respuesta === 'si' || r.respuesta === 'tarde').length, mia: (a[yo] || {}).respuesta || '' };
       });
-      const v = JSON.stringify({ yo, eventos });
+      const ce = proximoConcierto(); let conc = null;
+      if (ce && diasHasta(ce) <= 120) { const p = prepConcierto(ce); conc = { fecha: ce.fecha, inicio: ce.inicio || '', lugar: ce.lugar || '', prep: p.pct, flojas: p.can.flojas.length }; }
+      const v = JSON.stringify({ yo, eventos, conc });
       if (v === widgetUltimo) return;
       widgetUltimo = v;
       P.set({ key: 'widget', value: v }).catch(() => {});
     } catch { /* el widget es opcional */ }
   }
+  /* ---------- Cuenta atrás al próximo concierto: canciones flojas, material y transporte ---------- */
+  const MATERIAL_CONCIERTO = ['Instrumentos con su funda', 'Pedales y fuentes de alimentación', 'Cables de repuesto (jack y XLR)', 'Cuerdas, púas y baquetas de repuesto', 'Afinadores', 'Regleta y alargador', 'Setlist impreso para el escenario', 'Agua y toallas'];
+  function proximoConcierto() {
+    const hoy = isoDay(new Date());
+    return (S.data.eventos || []).filter(e => e.tipo === 'concierto' && e.fecha >= hoy).sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio))[0] || null;
+  }
+  function diasHasta(e) { const h = new Date(); h.setHours(0, 0, 0, 0); const d = toDate(e.fecha); d.setHours(0, 0, 0, 0); return Math.round((d - h) / DIA); }
+  // Quién se espera que vaya: todos menos los que han dicho «No puedo»
+  function vanAl(e) { const a = (S.asis || {})[claveEv(e)] || {}; return (CFG.miembros || []).filter(m => (a[m.nombre] || {}).respuesta !== 'no').map(m => m.nombre); }
+  function materialDe(e) {
+    const items = {}; let n = 0;
+    MATERIAL_CONCIERTO.forEach(t => { items[slug(t)] = { k: slug(t), t, listo: false, quien: '', n: n++ }; });
+    for (const r of (S.prepFilas || {})[claveEv(e)] || []) {
+      const d = leerJSON(r.detalle) || {}; const k = String(d.k || ''); if (!k) continue;
+      if (r.respuesta === 'add') { if (!items[k] || items[k].borrado) items[k] = { k, t: String(d.t || '').trim().slice(0, 60), listo: false, quien: '', n: n++ }; continue; }
+      const it = items[k]; if (!it) continue;
+      if (r.respuesta === 'del') it.borrado = true;
+      else if (r.respuesta === 'listo') it.listo = true;
+      else if (r.respuesta === 'pendiente') it.listo = false;
+      else if (r.respuesta === 'llevo') it.quien = r.nombre;
+      else if (r.respuesta === 'suelto' && it.quien === r.nombre) it.quien = '';
+    }
+    return Object.values(items).filter(i => !i.borrado && i.t).sort((a, b) => a.n - b.n);
+  }
+  function viajeDe(e) {
+    const v = (S.viaje || {})[claveEv(e)] || {}, van = vanAl(e), modo = {};
+    van.forEach(n => { const r = v[n]; if (!r) return; const d = leerJSON(r.detalle) || {}; modo[n] = { modo: r.respuesta, plazas: Math.max(1, Math.min(8, parseInt(d.plazas, 10) || 3)), con: String(d.con || '') }; });
+    const coches = van.filter(n => (modo[n] || {}).modo === 'coche').map(n => ({ n, plazas: modo[n].plazas, pas: van.filter(p => (modo[p] || {}).modo === 'con' && modo[p].con === n) }));
+    const ok = (n) => { const m = modo[n]; return !!m && (m.modo === 'coche' || m.modo === 'solo' || (m.modo === 'con' && coches.some(c => c.n === m.con))); };
+    const sinPlan = van.filter(n => !ok(n));
+    return { van, modo, coches, ok: van.length - sinPlan.length, total: van.length, sinPlan, necesitan: sinPlan.filter(n => modo[n]) };
+  }
+  function cancionesConcierto(e) { const ids = e.canciones && e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id); return ids.map(cancion).filter(Boolean); }
+  function flojasDe(e) {
+    const van = vanAl(e), n = van.length || 1;
+    const info = cancionesConcierto(e).map(c => {
+      const p = (S.progreso || {})[c.id] || {}, est = (x) => (p[x] || {}).respuesta;
+      const sabe = van.filter(x => est(x) === 'sabe').length, proc = van.filter(x => est(x) === 'proceso').length;
+      const cuesta = van.filter(x => est(x) === 'cuesta'), faltan = van.filter(x => est(x) !== 'sabe');
+      return { c, nivel: (sabe + proc * 0.5) / n, faltan, cuesta, floja: cuesta.length > 0 || sabe < n / 2 };
+    });
+    return { info, flojas: info.filter(i => i.floja).sort((a, b) => a.nivel - b.nivel), pct: info.length ? info.reduce((s, i) => s + i.nivel, 0) / info.length : 1 };
+  }
+  function prepConcierto(e) {
+    const can = flojasDe(e), mat = materialDe(e), via = viajeDe(e);
+    const mHechos = mat.filter(i => i.listo).length;
+    const pct = Math.round((can.pct + (mat.length ? mHechos / mat.length : 1) + (via.total ? via.ok / via.total : 1)) / 3 * 100);
+    return { e, dias: diasHasta(e), can, mat, mHechos, via, pct };
+  }
+  const nFlojas = (n) => `${n} canci${n === 1 ? 'ón floja' : 'ones flojas'}`;
+  function tarjetaConcierto() {
+    const e = proximoConcierto(); if (!e) return '';
+    const p = prepConcierto(e); if (p.dias > 120) return '';
+    const d = toDate(e.fecha, e.inicio);
+    const falta = [p.can.flojas.length ? '🎵 ' + nFlojas(p.can.flojas.length) : '🎵 ✓', `🎒 ${p.mHechos}/${p.mat.length}`, `🚗 ${p.via.ok}/${p.via.total}`];
+    return `<button class="conc-cd ${p.dias <= 7 ? 'cerca' : ''}" data-sec="conc">
+      <span class="cd-num">${p.dias === 0 ? '<b class="hoy">¡HOY!</b>' : `<b>${p.dias}</b><small>${p.dias === 1 ? 'día' : 'días'}</small>`}</span>
+      <span class="cd-info"><span class="cd-k">🎤 Cuenta atrás · ${esc(e.lugar || 'Concierto')}</span>
+        <span class="cd-t">${esc(cap1(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })))}${e.inicio ? ' · ' + esc(e.inicio) : ''}</span>
+        <span class="cd-bar"><i style="width:${p.pct}%"></i></span>
+        <small>${p.pct}% preparado · ${falta.join(' · ')}</small></span><span class="chev">›</span></button>`;
+  }
+  function anilloPrep(pct) {
+    const r = 42, l = 2 * Math.PI * r;
+    return `<svg viewBox="0 0 100 100" class="prep-ring" aria-hidden="true"><circle cx="50" cy="50" r="${r}" class="pr-f"/><circle cx="50" cy="50" r="${r}" class="pr-v" stroke-dasharray="${(l * pct / 100).toFixed(1)} ${l.toFixed(1)}"/><text x="50" y="49" text-anchor="middle">${pct}%</text><text x="50" y="64" text-anchor="middle" class="pr-s">listo</text></svg>`;
+  }
+  function seccionConcierto() {
+    const e = proximoConcierto();
+    if (!e) return `<h1 class="h-title" style="margin:6px 0 4px">Próximo concierto</h1><p class="empty-state">No hay ningún concierto en el calendario. Cuando Samuel añada uno, aquí saldrá la cuenta atrás y lo que falta por preparar.</p>`;
+    const p = prepConcierto(e), yo = S.perfil.nombre, puede = respuestasOK() && !!yo;
+    const d = toDate(e.fecha, e.inicio);
+    const nombres = (l) => l.map(n => esc(apodoDe(n))).join(', ');
+    const fl = p.can.flojas;
+    const canciones = fl.length ? `<ul class="prep-list">${fl.slice(0, 15).map(i => `<li><button class="row" data-song="${esc(i.c.id)}"><div class="rt">${esc(i.c.titulo)}${i.faltan.includes(yo) ? ' <span class="chip warn">Te falta a ti</span>' : ''}<small>${i.cuesta.length ? '😬 Le cuesta a ' + nombres(i.cuesta) + ' · ' : ''}${!i.faltan.length ? '' : i.faltan.length === vanAl(e).length ? 'Nadie ha marcado «Me la sé» todavía' : 'Sin «Me la sé»: ' + nombres(i.faltan)}</small></div><span class="prep-pct">${Math.round(i.nivel * 100)}%</span></button></li>`).join('')}</ul>
+        ${fl.length > 15 ? `<p class="hint">Y ${fl.length - 15} más.</p>` : ''}<p class="hint">Entra en cada canción y marca «Me la sé» cuando la tengas: la barra sube sola.</p>`
+      : `<p class="hint">🎉 Todas las canciones del concierto las sabe al menos la mitad y a nadie le cuestan.</p>`;
+    const material = `<div class="prep-mat">${p.mat.map(i => `<div class="pm ${i.listo ? 'ok' : ''}">
+        <button class="pm-chk" ${puede ? `data-prep="${i.listo ? 'pendiente' : 'listo'}" data-pk="${esc(i.k)}"` : 'disabled'} aria-label="${i.listo ? 'Desmarcar' : 'Marcar como listo'}">${i.listo ? '✓' : ''}</button>
+        <span class="pm-t">${esc(i.t)}<small>${i.quien ? 'Lo lleva ' + esc(apodoDe(i.quien)) : 'Nadie lo lleva todavía'}</small></span>
+        ${puede ? `<button class="mini ${i.quien === yo ? '' : 'pri'}" data-prep="${i.quien === yo ? 'suelto' : 'llevo'}" data-pk="${esc(i.k)}">${i.quien === yo ? 'Soltar' : 'Lo llevo'}</button><button class="mini pm-x" data-prep="del" data-pk="${esc(i.k)}" aria-label="Quitar de la lista">✕</button>` : ''}</div>`).join('')}</div>
+      ${puede ? `<div class="prep-add"><input id="prep-nuevo" class="inp" maxlength="60" placeholder="Añadir algo que hay que llevar"><button class="btn sec" data-act="prep-add">Añadir</button></div>` : ''}`;
+    const v = p.via, mio = v.modo[yo] || {}, voy = v.van.includes(yo);
+    const libres = (c) => c.plazas - c.pas.length;
+    const coches = v.coches.length ? v.coches.map(c => `<div class="coche"><b>🚗 Coche de ${esc(apodoDe(c.n))}</b><small>${libres(c) > 0 ? libres(c) + (libres(c) === 1 ? ' plaza libre' : ' plazas libres') : 'Lleno'}</small>
+        <div class="mini-team">${c.pas.map(x => `<span class="chip">${esc(apodoDe(x))}</span>`).join('') || '<span class="chip">Sin pasajeros aún</span>'}</div>
+        ${puede && voy && c.n !== yo && mio.con !== c.n && libres(c) > 0 && mio.modo !== 'coche' ? `<button class="mini pri" data-viaje="con" data-con="${esc(c.n)}">Voy con ${esc(apodoDe(c.n))}</button>` : ''}</div>`).join('')
+      : '<p class="hint">Nadie ha dicho todavía que lleva coche.</p>';
+    const misBotones = puede && voy ? `<div class="viaje-yo">
+        <div class="rsvp"><button class="${mio.modo === 'coche' ? 'on ok' : ''}" data-viaje="coche">🚗 Llevo coche</button><button class="${mio.modo === 'necesito' || mio.modo === 'con' ? 'on warn' : ''}" data-viaje="necesito">🙋 Necesito que me lleven</button><button class="${mio.modo === 'solo' ? 'on ok' : ''}" data-viaje="solo">🚶 Voy por mi cuenta</button></div>
+        <label class="lab viaje-plazas">Plazas libres en tu coche<select id="viaje-plazas" class="inp">${[1, 2, 3, 4, 5, 6].map(n => `<option ${(mio.plazas || 3) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${mio.modo === 'con' ? `<p class="hint">Vas en el coche de <b>${esc(apodoDe(mio.con))}</b>${v.coches.some(c => c.n === mio.con) ? '' : ' (ya no lleva coche: elige otro)'}.</p>` : ''}</div>` : '';
+    return `<h1 class="h-title" style="margin:6px 0 4px">Próximo concierto</h1>
+      <div class="conc-head">${anilloPrep(p.pct)}<div><div class="kicker">🎤 ${p.dias === 0 ? '¡Hoy tocamos!' : p.dias === 1 ? 'Mañana tocamos' : 'Faltan ' + p.dias + ' días'}</div>
+        <div class="conc-lugar">${esc(e.lugar || 'Concierto')}</div>
+        <small>${esc(cap1(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })))}${e.inicio ? ' · ' + esc(e.inicio) : ''}</small>
+        <div class="conc-mini"><span>🎵 ${p.can.flojas.length ? nFlojas(p.can.flojas.length) : 'Canciones ✓'}</span><span>🎒 ${p.mHechos}/${p.mat.length}</span><span>🚗 ${v.ok}/${v.total}</span></div></div></div>
+      <div class="btns2" style="margin:10px 0 4px"><button class="btn sec" data-ev="${esc(e.id)}">Ver el concierto</button><button class="btn sec" data-cerati="cuenta" data-evc="${esc(e.id)}">🦝 Cerati Jr. avisa</button></div>
+      <div class="section-label"><span>🎵 Canciones flojas</span><small>${fl.length} de ${p.can.info.length}</small></div>${canciones}
+      <div class="section-label"><span>🎒 Material</span><small>${p.mHechos}/${p.mat.length} listo</small></div>${material}
+      <div class="section-label"><span>🚗 Transporte</span><small>${v.ok}/${v.total} con plan</small></div>
+      ${misBotones}${coches}
+      ${v.sinPlan.length ? `<p class="hint">Sin plan todavía: <b>${nombres(v.sinPlan)}</b>.</p>` : v.total ? '<p class="hint">✓ Todos saben cómo van a llegar.</p>' : ''}`;
+  }
+
+  /* ---------- Cerati Jr. 🦝: el mapache de Resakon escribe el mensaje para el grupo de WhatsApp ---------- */
+  const azar = (l) => l[Math.floor(Math.random() * l.length)];
+  const urlWeb = () => urlCalendario().replace(/calendario\.ics$/, '');
+  function mensajeCerati(e, modo) {
+    const gig = e.tipo === 'concierto', d = toDate(e.fecha, e.inicio), n = diasHasta(e);
+    const a = (S.asis || {})[claveEv(e)] || {}, ms = CFG.miembros || [];
+    const de = (k) => ms.filter(m => (a[m.nombre] || {}).respuesta === k).map(m => apodoDe(m.nombre));
+    const si = de('si'), tarde = de('tarde'), no = de('no'), sin = ms.filter(m => !a[m.nombre]).map(m => apodoDe(m.nombre));
+    const cuando = cap1(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }));
+    const cuanto = n === 0 ? 'HOY' : n === 1 ? 'mañana' : `en ${n} días`;
+    const hora = e.inicio ? e.inicio + (e.fin ? '–' + e.fin : '') : '';
+    const que = gig ? 'concierto' : String(e.tipoLabel || 'ensayo').toLowerCase();
+    const canc = (e.canciones || []).map(id => (cancion(id) || {}).titulo).filter(Boolean);
+    const L = ['🦝 *Cerati Jr. al habla*', ''];
+    if (modo === 'recordar') {
+      if (!sin.length) L.push(azar(['Ya ha respondido todo el mundo 🎉 Hoy no me toca dar la lata.', '¡Todos han contestado! Me voy a celebrarlo con una galleta 🍪']));
+      else {
+        L.push(azar(['Toc, toc 🚪 Soy yo, vuestro mapache favorito.', 'Psst… 👀 Aquí vuestro mapache de confianza.', 'Perdonad que os moleste entre riff y riff 🎸']));
+        L.push(`Todavía no sé si venís al *${que}* del ${cuando}${e.inicio ? ' a las ' + e.inicio : ''} (${cuanto}):`, '', ...sin.map(x => '👉 ' + x), '');
+        L.push(azar(['Contestad en la app (✅ Voy · ⏱ Llego tarde · ❌ No puedo), que si no me pongo nervioso y me como los cables 🔌', 'Respondéis en la app en 2 segundos. El que no conteste carga con el ampli más pesado 💪', 'Un toque en la app y listo. Si no, voy a vuestra casa a revolver la basura 🗑️']));
+      }
+    } else if (modo === 'cuenta' && gig) {
+      const p = prepConcierto(e);
+      L.push(`🎤 Quedan *${n === 0 ? '¡0! ¡Es HOY!' : n + (n === 1 ? ' día' : ' días')}* para tocar en *${e.lugar || 'el concierto'}*`, `🗓️ ${cuando}${hora ? ' · ' + hora : ''}`, `📊 Vamos al *${p.pct}%* de preparación`, '');
+      if (p.can.flojas.length) L.push('🎵 *Canciones a repasar*', ...p.can.flojas.slice(0, 6).map(i => `• ${i.c.titulo}${i.faltan.length && i.faltan.length <= 3 ? ' (' + i.faltan.map(apodoDe).join(', ') + ')' : ''}`), ...(p.can.flojas.length > 6 ? [`• …y ${p.can.flojas.length - 6} más`] : []), '');
+      else L.push('🎵 Las canciones, controladas ✅', '');
+      const pend = p.mat.filter(i => !i.listo);
+      if (pend.length) L.push('🎒 *Material pendiente*', ...pend.slice(0, 8).map(i => `• ${i.t}${i.quien ? ' → ' + apodoDe(i.quien) : ' → ¿quién lo lleva?'}`), '');
+      else L.push('🎒 Material listo ✅', '');
+      const v = p.via;
+      if (v.coches.length) L.push('🚗 *Coches*', ...v.coches.map(c => `• ${apodoDe(c.n)}${c.pas.length ? ' con ' + c.pas.map(apodoDe).join(', ') : ''} (${Math.max(0, c.plazas - c.pas.length)} libres)`));
+      if (v.sinPlan.length) L.push(`🙋 Sin transporte todavía: ${v.sinPlan.map(apodoDe).join(', ')}`);
+      L.push('', azar(['¡A darle caña, Resakon! 🤘', 'Yo ya estoy ensayando mi pose para la foto 📸', 'Recordad: afinar antes de subir. Lo digo por experiencia 🦝🎸']));
+    } else {
+      L.push(gig ? azar(['¡Ey, banda! Se acerca el bolo y yo ya me he peinado la cola 🤘', '¡Atención, Resakon! Sacad las púas de mi escondite: ¡tenemos concierto! 🎤'])
+        : azar(['¡Ey, banda! Que no se os olvide el próximo ensayo 🎸', 'Buenas, humanos. Toca ensayar (yo vigilo los cables 🔌)', '¡Rock and roll, gente! Ensayo a la vista 🤘', 'He mirado el calendario entre galleta y galleta 🍪 y hay ensayo:']), '');
+      L.push(`${gig ? '🎤' : '🎸'} *${gig ? 'Concierto' : cap1(que)}* · ${cuando} (${cuanto})`);
+      if (hora) L.push('🕔 ' + hora);
+      if (e.lugar) L.push('📍 ' + e.lugar);
+      if (canc.length) L.push(`🎵 ${canc.length} canci${canc.length === 1 ? 'ón' : 'ones'}: ${canc.slice(0, 8).join(', ')}${canc.length > 8 ? '…' : ''}`);
+      if (respuestasOK()) {
+        L.push('');
+        if (si.length) L.push(`✅ Van (${si.length}): ${si.join(', ')}`);
+        if (tarde.length) L.push(`⏱ Llegan tarde: ${tarde.join(', ')}`);
+        if (no.length) L.push(`❌ No pueden: ${no.join(', ')}`);
+        if (sin.length) L.push(`⏳ Sin responder: ${sin.join(', ')}`);
+        L.push('', sin.length ? azar(['Los que faltáis, responded en la app, que me pongo nervioso 🙃', 'Confirmad en la app, que yo ya he afinado mis bigotes 🤘']) : 'Ya ha respondido todo el mundo. ¡Así me gusta! 🦝✨');
+      }
+    }
+    L.push('', '— Cerati Jr. 🦝, mapache oficial de Resakon', '📲 ' + urlWeb());
+    return L.join('\n');
+  }
+  function abrirCerati(e, modo) {
+    const m = document.getElementById('modal');
+    const modos = [['anuncio', '📣 Anunciar'], ['recordar', '⏳ Recordar a los que faltan'], ...(e.tipo === 'concierto' ? [['cuenta', '🎤 Cuenta atrás']] : [])];
+    m.innerHTML = `<div class="modal-in cerati">
+      <div class="eq-head"><span class="cer-who"><img src="img/cerati.png" alt="" class="cer-av"><span><b>Cerati Jr.</b><small>Mapache oficial de Resakon</small></span></span><button class="mini" data-act="cerrar-modal" aria-label="Cerrar">✕</button></div>
+      <div class="cer-modos">${modos.map(([k, t]) => `<button class="chip-f ${k === modo ? 'on' : ''}" data-cerati="${k}" data-evc="${esc(e.id)}">${t}</button>`).join('')}</div>
+      <textarea id="cer-txt" class="inp cer-txt" rows="12" aria-label="Mensaje">${esc(mensajeCerati(e, modo))}</textarea>
+      <p class="hint" style="margin:6px 0 10px">Puedes cambiar el texto. Se abre WhatsApp para que elijas el grupo de la banda.</p>
+      <div class="btns2"><button class="btn wa" data-act="cerati-wa">Enviar por WhatsApp</button><button class="btn sec" data-act="cerati-copiar">Copiar</button></div>
+      <button class="lnk" data-cerati="${modo}" data-evc="${esc(e.id)}" style="margin-top:10px">🎲 Que lo diga de otra forma</button></div>`;
+    m.classList.add('open');
+  }
+
+  /* ---------- Sin conexión: lo que se apunta se guarda en el móvil y se envía al volver la red ---------- */
+  const esFalloRed = (err) => !navigator.onLine || err instanceof TypeError || /failed to fetch|networkerror|load failed|network|internet/i.test(String(err && err.message || ''));
+  const enCola = () => store.get('misRespuestas', []).filter(l => l.cola).length;
+  let vaciando = false;
+  async function vaciarCola() {
+    const f = formCfg();
+    if (!f || vaciando || !navigator.onLine || !enCola()) return 0;
+    vaciando = true; let ok = 0; const hechos = [];
+    try {
+      for (const l of store.get('misRespuestas', []).filter(x => x.cola)) {
+        const body = new URLSearchParams();
+        for (const k of ['nombre', 'tipo', 'ensayo', 'respuesta', 'detalle']) if (f.campos[k]) body.append(f.campos[k], l[k] ?? '');
+        try { await postFormulario(f, body); ok++; hechos.push(l); }
+        catch (err) { if (esFalloRed(err)) break; hechos.push(l); }     // si Google lo rechaza, lo reintenta el reenvío normal
+      }
+    } finally {
+      // Se vuelve a leer por si mientras tanto se apuntó algo más
+      const loc = store.get('misRespuestas', []), ahora = Date.now();
+      hechos.forEach(h => { const x = loc.find(y => y.cola && y.t === h.t && firmaResp(y) === firmaResp(h)); if (x) { delete x.cola; x.env = 1; x.t = ahora; x.ult = ahora; } });
+      store.set('misRespuestas', loc); vaciando = false;
+    }
+    if (ok) { toast(`📶 Conexión recuperada: enviado${ok > 1 ? 's' : ''} ${ok} cambio${ok > 1 ? 's' : ''} que apuntaste sin red`); procesarRespuestas(); render(); }
+    return ok;
+  }
+
+  /* ---------- Ensayos directamente en el calendario del móvil (solo APK de Android) ---------- */
+  const calNativo = () => plugin('CalendarioResakon');
+  function eventosCalNativo() {
+    const desde = new Date(); desde.setDate(desde.getDate() - 60); const d0 = isoDay(desde);
+    return (S.data.eventos || []).filter(e => e.fecha >= d0).map(e => {
+      const gig = e.tipo === 'concierto';
+      const canc = (e.canciones || []).map(id => (cancion(id) || {}).titulo).filter(Boolean);
+      const notas = [canc.length ? 'Canciones: ' + canc.join(', ') : '', e.notas || '', 'Responde si vas en la app de Resakon.'].filter(Boolean).join('\n\n');
+      const base = { titulo: gig ? `🎤 Concierto${e.lugar ? ': ' + e.lugar : ''} · Resakon` : `🎸 ${e.tipoLabel || 'Ensayo'} · Resakon`, lugar: e.lugar || '', notas, fecha: e.fecha };
+      if (!e.inicio) return { ...base, todoDia: true };
+      const ini = toDate(e.fecha, e.inicio);
+      let fin = e.fin && e.fin > e.inicio ? toDate(e.fecha, e.fin) : new Date(ini.getTime() + (gig ? 3 : 2) * 3600000);
+      return { ...base, inicio: ini.getTime(), fin: fin.getTime() };
+    });
+  }
+  let calUltimo = '';
+  async function sincronizarCalNativo(pedir) {
+    const P = calNativo(); if (!P || !store.get('calNativo', false)) return null;
+    const evs = eventosCalNativo(), v = JSON.stringify(evs);
+    if (!pedir && v === calUltimo) return null;
+    const r = await P.sincronizar({ eventos: evs, pedir: !!pedir });
+    calUltimo = v;
+    return r;
+  }
+  function actualizarCalNativo() { if (isNative && store.get('calNativo', false)) sincronizarCalNativo(false).catch(() => {}); }
+  async function alternarCalNativo() {
+    const P = calNativo();
+    if (!P) return toast('Esta APK aún no lo trae: instala la última versión');
+    if (store.get('calNativo', false)) {
+      store.set('calNativo', false); calUltimo = '';
+      try { await P.quitar(); toast('Quitado el calendario «Resakon» del móvil'); } catch (e) { toast('No se pudo quitar: ' + e.message); }
+      return render();
+    }
+    store.set('calNativo', true);
+    try { const r = await sincronizarCalNativo(true); toast(`📅 ${(r && r.n) || 0} ensayos y conciertos en el calendario «Resakon» del móvil`); }
+    catch (e) { store.set('calNativo', false); toast(/permiso/i.test(e.message) ? 'Sin permiso de calendario: actívalo en Ajustes → Apps → Resakon → Permisos' : 'No se pudo: ' + e.message); }
+    render();
+  }
+
   /* ---------- Suscribirse al calendario desde el móvil (calendario.ics que publica GitHub cada hora) ---------- */
+  function filaCalNativo() {
+    if (!isNative) return '';
+    return `<div class="row"><div class="rt">📅 Ensayos en el calendario del móvil<small>${store.get('calNativo', false) ? 'Activado: salen en el calendario «Resakon» y se actualizan al momento' : 'Crea el calendario «Resakon» en tu móvil, sin pasar por Google'}</small></div>
+      <button class="switch ${store.get('calNativo', false) ? 'on' : ''}" data-act="t-calnativo" aria-label="Ensayos en el calendario del móvil"></button></div>`;
+  }
   function urlCalendario() { const [o, r] = String(CFG.repo || 'secr-ubw/Resakon').split('/'); return CFG.calendarioIcs || `https://${o.toLowerCase()}.github.io/${r}/calendario.ics`; }
   function seccionSuscribir() {
     const u = urlCalendario(), wc = u.replace(/^https:/, 'webcal:');
     const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const google = 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(wc);
     return `<h1 class="h-title" style="margin:6px 0 4px">Calendario en tu móvil</h1>
-      ${isNative ? '' : ''}<p class="hint" style="margin-top:0">Suscríbete una vez y los ensayos y conciertos de Resakon aparecen en el calendario de tu móvil, junto a tus cosas. Se actualizan solos y te avisan con las alarmas normales del móvil, aunque no abras la app.</p>
+      ${isNative ? `<div class="cal-nativo"><b>Lo más rápido en esta app</b>${filaCalNativo()}<p class="hint" style="margin:4px 0 0">Los cambios llegan al momento. También puedes suscribirte con Google (abajo) si lo prefieres.</p></div>` : ''}<p class="hint" style="margin-top:0">Suscríbete una vez y los ensayos y conciertos de Resakon aparecen en el calendario de tu móvil, junto a tus cosas. Se actualizan solos y te avisan con las alarmas normales del móvil, aunque no abras la app.</p>
       <div class="sub-ops">
         <button class="sub-op ${ios ? 'rec' : ''}" data-webcal="${esc(wc)}"><span>🍎</span><b>iPhone / iPad / Mac</b><small>Se abre el Calendario y pulsas «Suscribirse»</small></button>
         <button class="sub-op ${ios ? '' : 'rec'}" data-url="${esc(google)}"><span>📅</span><b>Google Calendar (Android)</b><small>Se abre Google Calendar y pulsas «Añadir»</small></button>
@@ -5383,7 +5635,8 @@
     const prox = futuros()[0];
     const inst = S.perfil.inst;
     const sync = S.origen === 'ejemplo' ? 'Datos de ejemplo'
-      : !navigator.onLine && S.actualizado ? `📴 Sin conexión · datos de las ${new Date(S.actualizado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`
+      : !navigator.onLine && S.actualizado ? `📴 Sin conexión · datos de las ${new Date(S.actualizado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}${enCola() ? ` · ${enCola()} por enviar` : ''}`
+      : enCola() ? `📤 Enviando ${enCola()} cambio${enCola() > 1 ? 's' : ''} apuntado${enCola() > 1 ? 's' : ''} sin red…`
       : S.actualizado ? `Actualizado ${new Date(S.actualizado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : '';
     let html = `
       <header class="top">
@@ -5416,6 +5669,7 @@
       html += `<div class="next"><div class="kicker">Calendario</div><div class="when">Sin ensayos a la vista</div><div class="meta">Cuando Samuel añada uno aparecerá aquí.</div></div>`;
     }
 
+    html += tarjetaConcierto();
     html += `<div class="seg can-seg" role="tablist"><button class="${S.cvista !== 'carpetas' ? 'on' : ''}" data-cvista="setlist" role="tab">🎵 Setlist</button><button class="${S.cvista === 'carpetas' ? 'on' : ''}" data-cvista="carpetas" role="tab">📁 Repertorio</button></div>`;
     if (S.cvista === 'carpetas') return html + vistaRepertorio();
     const dTotal = duracionSet(S.data.canciones.map(c => c.id));
@@ -5535,7 +5789,7 @@
       <div class="section-label"><span>¿No eres tú? Cambia de persona</span></div>
       <div class="members">${miembros}</div>
 `,
-      avisos: `${isNative ? `<div class="aviso">🧩 <b>Widget en la pantalla de inicio</b>: mantén pulsado un hueco de la pantalla de inicio → <b>Widgets</b> → <b>Resakon</b> → arrástralo. Enseña el próximo ensayo, si vas y cuántos van. Tocarlo abre la app.</div>` : ''}      <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
+      avisos: `${isNative ? `<div class="aviso">🧩 <b>Widget en la pantalla de inicio</b>: mantén pulsado un hueco de la pantalla de inicio → <b>Widgets</b> → <b>Resakon</b> → arrástralo. Enseña el próximo ensayo, si vas y cuántos van. Tocarlo abre la app.</div>` : ''}${filaCalNativo()}      <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
         <button class="switch ${S.perfil.avisos ? 'on' : ''}" data-act="avisos" aria-label="Recordatorios"></button></div>
       ${isNative ? '' : '<p class="hint">Los recordatorios solo funcionan en la app instalada (APK).</p>'}
       ${bloquePush()}
@@ -5720,6 +5974,7 @@
         ${e.lugar ? `<button class="fact" data-url="${esc('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.lugar))}">${svg('pin')}<span class="ft">${esc(e.lugar)}<small>Abrir en Maps</small></span></button>` : ''}
       </div>
       <div class="cal-add"><button class="mini-link" data-url="${esc(urlGoogleEvento(e))}">📅 Añadir a Google Calendar</button><button class="mini-link" data-sec="suscribir">📲 Todos en mi calendario</button></div>
+      ${e.fecha >= isoDay(new Date()) ? `<button class="cerati-btn" data-cerati="anuncio" data-evc="${esc(e.id)}"><img src="img/cerati.png" alt=""><span><b>Cerati Jr. lo avisa por WhatsApp</b><small>Mensaje para el grupo con quién va y quién falta</small></span><span class="chev">›</span></button>` : ''}
       ${editor() ? `<div class="btns2" style="margin-top:12px"><button class="btn sec" data-act="editar-ev">Editar</button><button class="btn sec danger" data-act="borrar-ev">${S.guardando ? 'Borrando…' : S.confirmarBorrar ? '¿Seguro? Toca otra vez' : 'Borrar'}</button></div>` : ''}
       ${e.notas ? `<div class="section-label"><span>Notas</span></div><div class="notes">${esc(e.notas)}</div>` : ''}
       ${bloqueAsistencia(e)}
@@ -5728,6 +5983,7 @@
       ${bloqueEntradas(e)}
       ${e.tipo !== 'concierto' ? bloquePlan(e) : ''}
       ${bloqueActa(e)}
+      ${gig && proximoConcierto() === e ? `<button class="row prep-link" data-sec="conc"><div class="rt">🎤 Preparación del concierto · ${prepConcierto(e).pct}%<small>Canciones flojas, material y quién lleva a quién</small></div><span>›</span></button>` : ''}
       ${bloqueTareas(e)}
       ${bloqueChecklist(e)}
       ${bloqueComentarios('e:' + claveEv(e))}
@@ -6178,6 +6434,27 @@
       enviarRespuesta({ tipo: 'practica', ensayo: c.id, respuesta: d.prac })
         .then(() => { toast(`Apuntados ${d.prac} min de ${c.titulo} 💪`); if (window.ARTE) ARTE.confeti(60); }).catch(err => toast('No se pudo apuntar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
+      return;
+    }
+    if (d.cerati) { const e = evento(d.evc); if (e) abrirCerati(e, d.cerati); return; }
+    if (d.prep) {
+      const e = proximoConcierto(); if (!e || S.guardando) return;
+      const it = materialDe(e).find(i => i.k === d.pk);
+      if (d.prep === 'del' && !confirm(`¿Quitar «${it ? it.t : 'esto'}» de la lista?`)) return;
+      S.guardando = true;
+      enviarRespuesta({ tipo: 'prep', ensayo: claveEv(e), respuesta: d.prep, detalle: JSON.stringify({ k: d.pk, t: it ? it.t : '' }) })
+        .then(() => toast({ listo: '✓ Listo', pendiente: 'Desmarcado', llevo: 'Apuntado: lo llevas tú 🎒', suelto: 'Ya no lo llevas', del: 'Quitado de la lista' }[d.prep] || 'Guardado'))
+        .catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
+      return;
+    }
+    if (d.viaje) {
+      const e = proximoConcierto(); if (!e || S.guardando) return;
+      const plazas = (document.getElementById('viaje-plazas') || {}).value || '3';
+      const det = d.viaje === 'coche' ? { plazas: +plazas } : d.viaje === 'con' ? { con: d.con } : {};
+      S.guardando = true;
+      enviarRespuesta({ tipo: 'viaje', ensayo: claveEv(e), respuesta: d.viaje, detalle: JSON.stringify(det) })
+        .then(() => toast(d.viaje === 'coche' ? `🚗 Llevas coche con ${plazas} plaza${+plazas > 1 ? 's' : ''} libre${+plazas > 1 ? 's' : ''}` : d.viaje === 'con' ? `Vas con ${apodoDe(d.con)} 🚗` : d.viaje === 'necesito' ? 'Apuntado: necesitas que te lleven 🙋' : 'Apuntado: vas por tu cuenta'))
+        .catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
       return;
     }
     if (d.tarea) {
@@ -6693,6 +6970,14 @@
           .catch(err => toast(err.message === 'PIN incorrecto' ? 'PIN incorrecto' : 'No se pudo comprobar: ' + err.message));
         break;
       }
+      case 'prep-add': {
+        const e = proximoConcierto(), i = document.getElementById('prep-nuevo'), t = i ? i.value.trim().slice(0, 60) : '';
+        if (!e || !t) { toast('Escribe qué hay que llevar'); break; }
+        enviarCol('prep', claveEv(e), 'add', { k: 'x' + Date.now().toString(36), t }, `Añadido «${t}» 🎒`); break;
+      }
+      case 'cerati-wa': { const t = (document.getElementById('cer-txt') || {}).value || ''; if (t) abrir('https://wa.me/?text=' + encodeURIComponent(t)); break; }
+      case 'cerati-copiar': copiar((document.getElementById('cer-txt') || {}).value || ''); break;
+      case 't-calnativo': alternarCalNativo(); break;
       case 'pin-quitar': S.pin = ''; try { localStorage.removeItem('resakon:pin'); } catch { /* nada */ } render(); toast('Edición desactivada'); break;
       case 'quitar-fondo':
         try { localStorage.removeItem('resakon:fondo'); } catch { /* nada */ }
@@ -6732,7 +7017,7 @@
       else App.exitApp();
     });
     // Al volver a la app, refresca los datos
-    App.addListener('appStateChange', ({ isActive }) => { if (isActive) { if (urlsOK()) cargar(false); comprobarVersion(); } });
+    App.addListener('appStateChange', ({ isActive }) => { if (isActive) { vaciarCola().catch(() => {}); if (urlsOK()) cargar(false); comprobarVersion(); } });
   }
   document.addEventListener('input', (e) => {
     const id = e.target.dataset && e.target.dataset.fuerza; if (!id) return;
@@ -6770,7 +7055,8 @@
 
   // Ganchos para pruebas
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.addEventListener('online', () => { render(); if (urlsOK()) cargar(false); });
+  window.addEventListener('online', () => { render(); vaciarCola().catch(() => {}).finally(() => { if (urlsOK()) cargar(false); }); });
+  setInterval(() => { if (navigator.onLine && enCola()) vaciarCola().catch(() => {}); }, 60000);
   window.addEventListener('offline', () => render());
   if (isNative) setTimeout(prepararAccionesAvisos, 300);   // pronto, para recoger el botón pulsado si la app estaba cerrada
   window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle, planHoy, programarAvisos };

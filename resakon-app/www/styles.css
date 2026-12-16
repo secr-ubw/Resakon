@@ -1920,3 +1920,72 @@ body.con-chat-fab .main { padding-bottom: calc(var(--tabs-h) + var(--safe-bottom
 .ig-yo { display: block; width: 100%; margin: 14px 0 4px; padding: 12px; border-radius: 14px; border: 0; background: linear-gradient(90deg, color-mix(in srgb, #ee2a7b 14%, var(--bg-2)), color-mix(in srgb, #6228d7 14%, var(--bg-2))); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .cal-add { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0; }
 .cal-add .mini-link { font-size: 13px; }
+
+/* ---------- v62 · Cuenta atrás al concierto y preparación ---------- */
+.conc-cd { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; text-align: left; margin: 10px 0 4px; padding: 14px; border-radius: var(--radius); background: linear-gradient(135deg, rgba(0, 168, 255, .16), transparent 75%), var(--bg-2); border: 1px solid var(--line); }
+.conc-cd.cerca { border-color: var(--gig); }
+.conc-cd .cd-num { display: grid; place-items: center; min-width: 64px; height: 64px; padding: 0 6px; border-radius: 16px; background: linear-gradient(135deg, #1f4fff, #0a2fd6); color: #fff; line-height: 1; box-sizing: border-box; }
+.conc-cd .cd-num b { font-family: var(--display); font-weight: 800; font-size: 28px; }
+.conc-cd .cd-num b.hoy { font-size: 17px; }
+.conc-cd .cd-num small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; opacity: .85; margin-top: -10px; }
+.conc-cd .cd-info { display: grid; gap: 3px; min-width: 0; }
+.conc-cd .cd-k { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--gig); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conc-cd .cd-t { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conc-cd small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.cd-bar { display: block; height: 6px; border-radius: 99px; background: var(--bg-3); overflow: hidden; margin: 3px 0 1px; }
+.cd-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #00a8ff, #1f4fff); }
+.conc-cd .chev { color: var(--muted); font-size: 22px; }
+.conc-head { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; align-items: center; margin: 6px 0 4px; }
+.conc-head .kicker { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--gig); }
+.conc-head > div > small { color: var(--muted); font-size: 13px; }
+.conc-mini { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.conc-mini span { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 99px; background: var(--bg-3); }
+.prep-ring { width: 104px; height: 104px; }
+.prep-ring circle { fill: none; stroke-width: 9; }
+.prep-ring .pr-f { stroke: var(--bg-3); }
+.prep-ring .pr-v { stroke: var(--gig); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.prep-ring text { font-family: var(--display); font-weight: 800; font-size: 22px; fill: currentColor; }
+.prep-ring text.pr-s { font-family: var(--body); font-size: 10px; font-weight: 700; fill: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.prep-list { list-style: none; margin: 0; padding: 0; }
+.prep-list .row { width: 100%; text-align: left; }
+.prep-list .rt { min-width: 0; }
+.prep-list .chip { font-size: 11px; padding: 2px 7px; vertical-align: 1px; }
+.prep-pct { flex: none; font-weight: 800; font-size: 13px; color: var(--muted); }
+.prep-mat { display: grid; gap: 6px; }
+.pm { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.pm.ok .pm-t { text-decoration: line-through; color: var(--muted); }
+.pm-chk { width: 28px; height: 28px; border-radius: 9px; border: 2px solid var(--line); background: var(--bg); color: #fff; font-weight: 900; display: grid; place-items: center; }
+.pm.ok .pm-chk { background: #0f9d58; border-color: #0f9d58; }
+.pm-t { font-weight: 600; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.pm-t small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); text-decoration: none; }
+.pm-x { padding: 4px 8px; color: var(--muted); }
+.viaje-yo { margin-bottom: 10px; }
+.viaje-yo .rsvp button { font-size: 13px; line-height: 1.25; }
+.viaje-plazas { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 13px; }
+.viaje-plazas select { width: auto; min-width: 70px; }
+.coche { padding: 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); margin-bottom: 8px; }
+.coche > small { display: block; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+.coche .mini { margin-top: 8px; }
+.prep-link { width: 100%; text-align: left; border-color: var(--gig); }
+
+/* ---------- v62 · Cerati Jr. (WhatsApp) ---------- */
+.cerati-btn { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; text-align: left; margin-top: 10px; padding: 10px 12px; border-radius: var(--radius); background: rgba(37, 211, 102, .1); border: 1px solid rgba(37, 211, 102, .45); }
+.cerati-btn img { width: 46px; height: 46px; object-fit: contain; }
+.cerati-btn b { display: block; font-size: 15px; }
+.cerati-btn small { display: block; color: var(--muted); font-size: 12px; }
+.cerati-btn .chev { color: var(--muted); font-size: 22px; }
+.cer-who { display: flex; align-items: center; gap: 10px; }
+.cer-who b { display: block; font-size: 18px; }
+.cer-who small { display: block; color: var(--muted); font-size: 12px; }
+.cer-av { width: 52px; height: 52px; object-fit: contain; }
+.cer-modos { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.cer-txt { width: 100%; box-sizing: border-box; font-size: 14px; line-height: 1.45; min-height: 240px; resize: vertical; }
+.btn.wa { background: #25d366; color: #073b1c; }
+
+/* ---------- v62 · Calendario del móvil ---------- */
+.cal-nativo { padding: 12px; border-radius: var(--radius); border: 1px solid var(--accent); background: var(--accent-soft); margin-bottom: 12px; }
+.cal-nativo > b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 8px; }
+.cal-nativo .row { margin-bottom: 0; }
+.conc-lugar { font-family: var(--display); font-weight: 800; font-size: 24px; line-height: 1.05; text-transform: uppercase; margin: 2px 0 3px; overflow-wrap: anywhere; }
+.prep-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 8px; }
+.prep-add .btn { width: auto; padding: 12px 16px; }

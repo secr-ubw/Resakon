@@ -470,6 +470,9 @@ Cada uno se suscribe una vez y los ensayos y conciertos salen en el calendario n
 - El archivo `calendario.ics` lo genera GitHub **cada hora** con la misma lógica que la app (ensayos de la hoja + lo que cambia Samuel desde la app, con firma). Dirección: `https://secr-ubw.github.io/Resakon/calendario.ics`.
 - Ojo: GitHub para las tareas programadas si el repositorio pasa 60 días sin ningún commit; con subir cualquier cambio vuelve a funcionar.
 
+### 📅 Directo en el calendario del móvil (Android, APK)
+En **Yo → Avisos → 📅 Ensayos en el calendario del móvil** (o arriba del todo en «Calendario en tu móvil») la app crea en el móvil un calendario llamado **«Resakon»**, sin pasar por Google. Pide permiso de calendario la primera vez. Sale en la app de calendario que venga con el móvil (Samsung, Xiaomi, Google Calendar…) y se actualiza **al momento** cada vez que abres la app. Es de solo lectura: los ensayos se cambian en la app de Resakon. Al apagar el interruptor se borra ese calendario (los tuyos no se tocan). Si sale «Sin permiso de calendario»: Ajustes del móvil → Apps → Resakon → Permisos → Calendario → Permitir.
+
 ### ✅ Responder desde el aviso (Android, APK)
 El aviso de la víspera («Mañana: Ensayo») trae botones **✅ Voy · ⏱ Llego tarde · ✕ No puedo**: con un toque se apunta la asistencia (manteniendo el comentario que tuvieras). Tocar el aviso abre el ensayo.
 
@@ -478,6 +481,21 @@ En la pantalla de inicio del móvil: mantén pulsado un hueco → **Widgets** �
 
 ### 📅 Añadir un ensayo a tu calendario
 Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calendar con el ensayo ya rellenado) o **📲 Todos en mi calendario** para suscribirte a todos.
+
+### 🎤 Cuenta atrás al próximo concierto
+- En la pantalla de **Canciones** sale una tarjeta con los **días que faltan**, cuánto está preparado (%) y lo pendiente. También en **Banda → Conciertos → Próximo concierto**, dentro del propio concierto («Preparación del concierto») y en el **widget** de Android (línea azul de abajo).
+- **🎵 Canciones flojas**: las del setlist del concierto que a alguien le cuestan o que menos de la mitad ha marcado «Me la sé». Pone a quién le falta. Se arreglan marcando «Me la sé» en cada canción.
+- **🎒 Material**: lista compartida (instrumentos, pedales, cables, regleta, setlist impreso, agua…). Cualquiera marca ✓ cuando está listo, dice «Lo llevo», añade cosas o quita las que no hagan falta.
+- **🚗 Transporte**: cada uno elige *Llevo coche* (con las plazas libres), *Necesito que me lleven* o *Voy por mi cuenta*. Los que necesitan coche pulsan «Voy con …» en un coche con sitio.
+- El porcentaje es la media de las tres cosas. Quien ha dicho «No puedo» al concierto no cuenta.
+
+### 🦝 Cerati Jr. avisa por WhatsApp
+En cada ensayo o concierto que no ha pasado: **Cerati Jr. lo avisa por WhatsApp**. El mapache de la banda escribe el mensaje y se abre WhatsApp para elegir el grupo. Tres tipos: **📣 Anunciar** (fecha, hora, sitio, canciones y quién va), **⏳ Recordar a los que faltan** (solo los que no han respondido) y, en conciertos, **🎤 Cuenta atrás** (días, % preparado, canciones flojas, material pendiente y coches). El texto se puede cambiar antes de enviarlo; «🎲 Que lo diga de otra forma» cambia las frases. No es un bot que escriba solo: WhatsApp no deja eso gratis, así que lo envía quien pulsa.
+
+### 📴 Sin conexión
+- La app guarda lo último que cargó: sin cobertura enseña esos datos (arriba pone «📴 Sin conexión · datos de las …»).
+- Lo que apuntes sin red (asistencia, comentarios, «Me la sé», material, coche…) se guarda en el móvil y se ve al momento. Arriba sale cuántos cambios quedan **por enviar** y se mandan solos al volver la conexión («📶 Conexión recuperada: enviado…»).
+- Antes de un concierto, en el propio concierto, **📴 Modo sin conexión → Preparar** guarda también letras, acordes y portadas.
 
 ### 📸 Instagram
 - La cuenta de la banda, **@resakon_oficial**, sale en **Banda → Conciertos → Redes**, abajo del todo en **Yo** y en la ficha pública. Se cambia en `config.js` → `instagram`.

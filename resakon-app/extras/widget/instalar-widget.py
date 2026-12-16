@@ -1,4 +1,4 @@
-"""Mete el widget «Próximo ensayo» en el proyecto Android que crea Capacitor (lo usa compilar-apk.yml)."""
+"""Mete el widget «Próximo ensayo» y el plugin del calendario en el proyecto Android que crea Capacitor (lo usa compilar-apk.yml)."""
 import glob, os, shutil, sys
 app = sys.argv[1]                                   # carpeta de la app (donde está package.json)
 w = os.path.join(app, 'extras', 'widget')
@@ -9,7 +9,8 @@ for sub, f in [('layout', 'widget_ensayo.xml'), ('xml', 'widget_ensayo_info.xml'
 act = glob.glob(os.path.join(main, 'java', '**', 'MainActivity.java'), recursive=True)
 if not act: sys.exit('No encuentro MainActivity.java')
 carpeta = os.path.dirname(act[0])
-shutil.copy(os.path.join(w, 'ProximoEnsayoWidget.java'), os.path.join(carpeta, 'ProximoEnsayoWidget.java'))
+for j in ('ProximoEnsayoWidget.java', 'CalendarioPlugin.java'):
+    shutil.copy(os.path.join(w, j), os.path.join(carpeta, j))
 shutil.copy(os.path.join(w, 'MainActivity.java'), act[0])
 man = os.path.join(main, 'AndroidManifest.xml')
 s = open(man, encoding='utf-8').read()
@@ -19,5 +20,9 @@ if 'ProximoEnsayoWidget' not in s:
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_ensayo_info" />
         </receiver>
     </application>''', 1)
-    open(man, 'w', encoding='utf-8').write(s)
+# Permisos para el calendario del móvil (los pide la app solo si activas la opción)
+for perm in ('READ_CALENDAR', 'WRITE_CALENDAR'):
+    if 'android.permission.' + perm not in s:
+        s = s.replace('<application', '<uses-permission android:name="android.permission.%s" />\n    <application' % perm, 1)
+open(man, 'w', encoding='utf-8').write(s)
 print('Widget instalado en', carpeta)
