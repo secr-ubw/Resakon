@@ -58,13 +58,16 @@ window.RESAKON_CONFIG = {
   // Miembros de la banda: al abrir la app por primera vez cada uno elige quién es
   // y la app le muestra primero el material de su instrumento.
   miembros: [
-    { nombre: 'Laura',  apodo: 'Lars', inst: 'voz',      rol: 'Cantante' },
-    { nombre: 'Álvaro', inst: 'guitarra', rol: 'Guitarra solista' },
-    { nombre: 'Juan',   inst: 'guitarra', rol: 'Guitarra rítmica' },
-    { nombre: 'Nekane', inst: 'bateria',  rol: 'Batería' },
-    { nombre: 'Artau',  inst: 'teclado',  rol: 'Piano' },
-    { nombre: 'Samuel', inst: 'bajo',     rol: 'Bajo' }
+    { nombre: 'Laura',  apodo: 'Lars', inst: 'voz',      rol: 'Cantante',         ig: 'thewildcard._' },
+    { nombre: 'Álvaro', inst: 'guitarra', rol: 'Guitarra solista', ig: 'alvarosanchez_vlc' },
+    { nombre: 'Juan',   inst: 'guitarra', rol: 'Guitarra rítmica', ig: 'w_yuan_t' },
+    { nombre: 'Nekane', inst: 'bateria',  rol: 'Batería',          ig: 'nekane.romeroo' },
+    { nombre: 'Artau',  inst: 'teclado',  rol: 'Piano',            ig: 'artauet' },
+    { nombre: 'Samuel', inst: 'bajo',     rol: 'Bajo',             ig: 'sam_ubw' }
   ],
+
+  // Instagram oficial de la banda (sale en Redes y en la ficha pública)
+  instagram: 'resakon_oficial',
 
   // Chat de la banda (true = activado; false lo oculta)
   chat: true,
