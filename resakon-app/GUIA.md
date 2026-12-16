@@ -495,6 +495,14 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - **Avisos del móvil (APK)**: los recordatorios los manda él, con su cara y frases que cambian: la víspera (te pregunta si vas o te recuerda lo que pusiste), 2 horas antes («Coge el bajo, que te conozco»), 7 y 3 días antes del concierto (con el % preparado) y, como Duo, si pasas 4 días sin abrir la app te dice que te echa de menos. Todo se apaga con **Yo → Avisos → Recordatorios de ensayos**.
 - Para que también firme los avisos de «nuevo ensayo en el calendario» (notificaciones push), hay que volver a pegar `extras/servidor-notificaciones/Codigo.gs` en el Apps Script. Es opcional.
 
+### 📝 Cerati Jr. resume el ensayo
+- Al acabar un ensayo (o concierto), Cerati pregunta **«¿Qué tal fue?»**: en Canciones sale su tarjeta con 5 caritas y, en la APK, un aviso 20 minutos después de terminar. Se puede responder hasta 3 días después; «Ahora no» la quita.
+- Cada uno pone una carita (😖 a 🤩), toca las canciones que **salieron bien** y las que **hay que repasar**, y si quiere añade un comentario. Se puede cambiar después.
+- Con lo de todos, Cerati hace el **resumen**: nota media, lo mejor, lo que hay que repasar (con cuántos lo dicen), los comentarios y quién falta por contarlo. Está en el propio ensayo: **«Resumen de Cerati Jr.»**.
+- **📣 Mandar al grupo** abre WhatsApp con el resumen escrito.
+- Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
+- El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
+
 ### 🦝 Cerati Jr. avisa por WhatsApp
 En cada ensayo o concierto que no ha pasado: **Cerati Jr. lo avisa por WhatsApp**. El mapache de la banda escribe el mensaje y se abre WhatsApp para elegir el grupo. Tres tipos: **📣 Anunciar** (fecha, hora, sitio, canciones y quién va), **⏳ Recordar a los que faltan** (solo los que no han respondido) y, en conciertos, **🎤 Cuenta atrás** (días, % preparado, canciones flojas, material pendiente y coches). El texto se puede cambiar antes de enviarlo; «🎲 Que lo diga de otra forma» cambia las frases. No es un bot que escriba solo: WhatsApp no deja eso gratis, así que lo envía quien pulsa.
 

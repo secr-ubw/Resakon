@@ -372,7 +372,7 @@
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
@@ -392,9 +392,10 @@
       if (r.tipo === 'tarea' && r.ensayo) ((tareas[r.ensayo] = tareas[r.ensayo] || {})[r.respuesta] = r);
       if (r.tipo === 'prep' && r.ensayo) (prep[r.ensayo] = prep[r.ensayo] || []).push(r);
       if (r.tipo === 'viaje' && r.ensayo) (viaje[r.ensayo] = viaje[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'valora' && r.ensayo) (valora[r.ensayo] = valora[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -844,6 +845,7 @@
       case 'evento': { const d = (leerJSON(r.detalle) || {}).ev || {}; const que = `${d.tipo || 'ensayo'} del ${d.fecha || '?'}${d.inicio ? ' a las ' + d.inicio : ''}`.toLowerCase(); return R === 'del' ? 'borró un ensayo del calendario' : R === 'edit' ? `cambió el ${que}` : `añadió al calendario: ${que}`; }
       case 'entradas': return `apuntó ${R} entradas vendidas para ${nombreEvento(r.ensayo)}`;
       case 'prep': { const d = leerJSON(r.detalle) || {}; const q = d.t || String(d.k || '').replace(/-/g, ' '); return ({ add: `añadió «${q}» al material de`, del: `quitó «${q}» del material de`, listo: `marcó como listo «${q}» para`, pendiente: `desmarcó «${q}» para`, llevo: `se apuntó a llevar «${q}» a`, suelto: `dejó de llevar «${q}» a` }[R] || 'cambió el material de') + ' ' + nombreEvento(r.ensayo); }
+      case 'valora': return `contó qué tal fue ${nombreEvento(r.ensayo)} (${(CARAS[(parseInt(R, 10) || 3) - 1] || [])[1] || ''})`;
       case 'viaje': { const d = leerJSON(r.detalle) || {}; return (R === 'coche' ? `lleva coche (${d.plazas || '?'} plazas) a` : R === 'con' ? `va con ${d.con || '?'} a` : R === 'necesito' ? 'necesita que le lleven a' : 'va por su cuenta a') + ' ' + nombreEvento(r.ensayo); }
       case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
       case 'clave': {
@@ -2678,7 +2680,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -4237,8 +4239,9 @@
     const total = S.hoyMin || (e && e.inicio && e.fin ? Math.round((toDate(e.fecha, e.fin) - toDate(e.fecha, e.inicio)) / 60000) : 120);
     const ms = CFG.miembros || [], nM = ms.length || 1;
     const ultima = {};
-    (S.data.eventos || []).filter(x => x.fecha < hoy && x.tipo !== 'concierto').forEach(x => { const a = actaDe(x); (a && a.canciones ? a.canciones : x.canciones).forEach(id => { if (!ultima[id] || ultima[id] < x.fecha) ultima[id] = x.fecha; }); });
+    (S.data.eventos || []).filter(x => x.fecha < hoy && x.tipo !== 'concierto').forEach(x => { const a = actaDe(x); const vs = valoracionesDe(x); [...(a && a.canciones ? a.canciones : x.canciones), ...vs.flatMap(v => [...v.bien, ...v.repasar])].forEach(id => { if (!ultima[id] || ultima[id] < x.fecha) ultima[id] = x.fecha; }); });
     const base = e && e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id);
+    const RU = repasoUltimo();
     const info = base.map(id => {
       const c = cancion(id); if (!c) return null;
       const p = (S.progreso || {})[id] || {};
@@ -4247,9 +4250,10 @@
       const flojo = 1 - (sabe + proc * 0.5) / nM;
       const dias = ultima[id] ? Math.round((Date.now() - toDate(ultima[id])) / DIA) : null;
       const imp = norm(c.estado || '').startsWith('impres');
-      const score = 0.6 * flojo + 0.4 * (dias == null ? 1 : Math.min(dias, 42) / 42) + (imp ? 0.15 : 0);
-      const motivo = [`${sabe} de ${nM} se la saben`, dias == null ? 'sin ensayar todavía' : dias <= 7 ? 'se tocó hace poco' : `hace ${dias >= 14 ? Math.round(dias / 7) + ' semanas' : dias + ' días'} que no se toca`, imp ? 'imprescindible' : ''].filter(Boolean).join(' · ');
-      return { id, c, flojo, score, motivo, m: flojo >= 0.6 ? 15 : flojo >= 0.3 ? 10 : 6 };
+      const rep = RU.rep[id] || 0, bien = RU.bien[id] || 0;
+      const score = 0.6 * flojo + 0.4 * (dias == null ? 1 : Math.min(dias, 42) / 42) + (imp ? 0.15 : 0) + 0.45 * rep - 0.1 * bien;
+      const motivo = [rep ? '🦝 a repasar según el último ensayo' : '', `${sabe} de ${nM} se la saben`, dias == null ? 'sin ensayar todavía' : dias <= 7 ? 'se tocó hace poco' : `hace ${dias >= 14 ? Math.round(dias / 7) + ' semanas' : dias + ' días'} que no se toca`, imp ? 'imprescindible' : ''].filter(Boolean).join(' · ');
+      return { id, c, flojo, score, motivo, m: flojo >= 0.6 || rep >= 0.5 ? 15 : flojo >= 0.3 || rep ? 10 : 6 };
     }).filter(Boolean);
     const bloques = [{ t: 'Montar y afinar', m: 15, tipo: 'montar' }];
     const finalM = total >= 90 ? 15 : 10;
@@ -4963,7 +4967,9 @@
     const que = gig ? 'concierto' : String(e.tipoLabel || 'ensayo').toLowerCase();
     const canc = (e.canciones || []).map(id => (cancion(id) || {}).titulo).filter(Boolean);
     const L = ['🦝 *Cerati Jr. al habla*', ''];
-    if (modo === 'recordar') {
+    if (modo === 'resumen') {
+      L.push(textoResumen(e, resumenDe(e), true));
+    } else if (modo === 'recordar') {
       if (!sin.length) L.push(azar(['Ya ha respondido todo el mundo 🎉 Hoy no me toca dar la lata.', '¡Todos han contestado! Me voy a celebrarlo con una galleta 🍪']));
       else {
         L.push(azar(['Toc, toc 🚪 Soy yo, vuestro mapache favorito.', 'Psst… 👀 Aquí vuestro mapache de confianza.', 'Perdonad que os moleste entre riff y riff 🎸']));
@@ -5003,7 +5009,7 @@
   }
   function abrirCerati(e, modo) {
     const m = document.getElementById('modal');
-    const modos = [['anuncio', '📣 Anunciar'], ['recordar', '⏳ Recordar a los que faltan'], ...(e.tipo === 'concierto' ? [['cuenta', '🎤 Cuenta atrás']] : [])];
+    const modos = finEvento(e) <= new Date() ? [['resumen', '📝 Resumen del ensayo']] : [['anuncio', '📣 Anunciar'], ['recordar', '⏳ Recordar a los que faltan'], ...(e.tipo === 'concierto' ? [['cuenta', '🎤 Cuenta atrás']] : [])];
     m.innerHTML = `<div class="modal-in cerati">
       <div class="eq-head"><span class="cer-who"><img src="img/cerati.png" alt="" class="cer-av"><span><b>Cerati Jr.</b><small>Mapache oficial de Resakon</small></span></span><button class="mini" data-act="cerrar-modal" aria-label="Cerrar">✕</button></div>
       <div class="cer-modos">${modos.map(([k, t]) => `<button class="chip-f ${k === modo ? 'on' : ''}" data-cerati="${k}" data-evc="${esc(e.id)}">${t}</button>`).join('')}</div>
@@ -5015,8 +5021,14 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 63;
+  const APP_V = 64;
   const NOVEDADES = [
+    { v: 64, fecha: '2026-12-16', titulo: 'Resumen del ensayo', items: [
+      ['📝', 'Al acabar cada ensayo te pregunto qué tal fue: una carita, qué salió bien y qué hay que repasar. Tardas 20 segundos.', ''],
+      ['🦝', 'Con lo que digáis todos hago un resumen del ensayo (nota media, lo mejor, lo que hay que repasar y vuestros comentarios). Está dentro de cada ensayo: «Resumen de Cerati Jr.».', ''],
+      ['📣', 'Ese resumen lo puedes mandar al grupo de WhatsApp con un botón.', ''],
+      ['📋', 'Lo que marquéis para repasar sale primero en el plan del siguiente ensayo («¿Qué ensayamos hoy?»).', 'hoy']
+    ] },
     { v: 63, fecha: '2026-12-16', titulo: '¡Hola! Soy Cerati Jr.', items: [
       ['🦝', 'Soy el mapache de Resakon. A partir de ahora te cuento yo lo nuevo de cada versión y te aviso de los ensayos. Prometo no ser muy pesado… bueno, un poco.', ''],
       ['🎤', 'Cuenta atrás al próximo concierto: en Canciones verás los días que faltan, el % preparado, las canciones flojas, el material y quién lleva coche.', 'conc'],
@@ -5103,8 +5115,103 @@
     if (tipo === 'antes') return ev.tipo === 'concierto' ? ['🦝 ¡En 2 horas tocamos! 🎤', `${ev.lugar || 'Concierto'} a las ${ev.inicio}. Respira, afina y a darlo todo.`]
       : elige([['🦝 Ensayo en 2 horas ⏰', `A las ${ev.inicio}${donde}. Coge ${instr}, que te conozco.`], ['🦝 Que se hace tarde', `En 2 horas: ${que}${donde}. Yo ya estoy calentando la cola 🎸`]]);
     if (tipo === 'concierto') return [`🦝 ¡Quedan ${extra.dias} días para ${ev.lugar || 'el concierto'}!`, `Vamos al ${extra.pct}% preparado${extra.flojas ? ` y hay ${nFlojas(extra.flojas)}` : ''}. Mira qué falta en la app.`];
+    if (tipo === 'tras') return ev.tipo === 'concierto' ? ['🦝 ¡¿Qué tal el concierto?!', 'Cuéntamelo en 20 segundos y hago el resumen para la banda 🎤'] : elige([['🦝 ¿Qué tal el ensayo?', 'Cuéntamelo en 20 segundos: qué salió bien y qué hay que repasar. Yo hago el resumen 📝'], ['🦝 ¿Cómo ha ido?', 'Toca aquí, pon una carita y marca lo que hay que repasar. El próximo plan lo preparo yo.']]);
     if (tipo === 'practica') return elige([['🦝 Cerati Jr. te echa de menos', 'Hace días que no abres la app. ¿Practicamos un poco? Aunque sea una canción 🎸'], ['🦝 Esto está muy tranquilo…', 'Tus canciones te están esperando. 10 minutos y apuntas la práctica 💪']]);
     return ['Resakon', ''];
+  }
+
+  /* ---------- Cerati Jr. resume el ensayo: cada uno dice qué tal fue y él lo junta ---------- */
+  const CARAS = [['1', '😖', 'Fatal'], ['2', '😕', 'Regular'], ['3', '🙂', 'Bien'], ['4', '😃', 'Muy bien'], ['5', '🤩', '¡Brutal!']];
+  const finEvento = (e) => e.inicio ? (e.fin && e.fin > e.inicio ? toDate(e.fecha, e.fin) : new Date(toDate(e.fecha, e.inicio).getTime() + (e.tipo === 'concierto' ? 3 : 2) * 3600000)) : toDate(e.fecha, '22:00');
+  function valoracionesDe(e) {
+    const v = (S.valora || {})[claveEv(e)] || {};
+    return Object.values(v).map(r => { const d = leerJSON(r.detalle) || {}; return { nombre: r.nombre, nota: Math.max(1, Math.min(5, parseInt(r.respuesta, 10) || 3)), bien: Array.isArray(d.bien) ? d.bien : [], repasar: Array.isArray(d.repasar) ? d.repasar : [], nota_t: String(d.nota || '').slice(0, 300) }; });
+  }
+  function cancionesDelEnsayo(e) {
+    const a = actaDe(e);
+    const ids = a && a.canciones && a.canciones.length ? a.canciones : e.canciones && e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id);
+    return ids.map(cancion).filter(Boolean);
+  }
+  function ensayoPorValorar() {
+    if (!respuestasOK() || !S.perfil.nombre) return null;
+    const ahora = new Date(), yo = S.perfil.nombre, saltados = store.get('valoraSaltada', []);
+    return (S.data.eventos || []).filter(e => { const f = finEvento(e); return f <= ahora && ahora - f < 3 * DIA; })
+      .filter(e => ((((S.asis || {})[claveEv(e)] || {})[yo] || {}).respuesta) !== 'no' && !((S.valora || {})[claveEv(e)] || {})[yo] && !saltados.includes(claveEv(e)))
+      .sort((a, b) => finEvento(b) - finEvento(a))[0] || null;
+  }
+  function resumenDe(e) {
+    const vs = valoracionesDe(e), cuenta = (k) => { const m = {}; vs.forEach(v => v[k].forEach(id => { m[id] = (m[id] || 0) + 1; })); return Object.entries(m).map(([id, n]) => ({ c: cancion(id), n })).filter(x => x.c).sort((a, b) => b.n - a.n); };
+    const media = vs.length ? vs.reduce((s, v) => s + v.nota, 0) / vs.length : 0;
+    const fueron = (CFG.miembros || []).map(m => m.nombre).filter(n => ((((S.asis || {})[claveEv(e)] || {})[n] || {}).respuesta) !== 'no');
+    return { vs, media, bien: cuenta('bien'), repasar: cuenta('repasar'), notas: vs.filter(v => v.nota_t), faltan: fueron.filter(n => !vs.some(v => v.nombre === n)) };
+  }
+  // Lo que la banda marcó para repasar en el último ensayo con opiniones (lo usa el plan del siguiente)
+  function repasoUltimo() {
+    const hoy = isoDay(new Date());
+    const e = (S.data.eventos || []).filter(x => x.fecha <= hoy && finEvento(x) <= new Date() && valoracionesDe(x).length).sort((a, b) => finEvento(b) - finEvento(a))[0];
+    if (!e) return { e: null, rep: {}, bien: {} };
+    const R = resumenDe(e), n = R.vs.length || 1, rep = {}, bien = {};
+    R.repasar.forEach(x => { rep[x.c.id] = x.n / n; }); R.bien.forEach(x => { bien[x.c.id] = x.n / n; });
+    return { e, rep, bien };
+  }
+  function textoResumen(e, R, paraWhatsApp) {
+    const gig = e.tipo === 'concierto', que = gig ? 'concierto' : String(e.tipoLabel || 'ensayo').toLowerCase();
+    const dia = fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'long' });
+    const cara = R.media ? CARAS[Math.round(R.media) - 1] : null;
+    const b = paraWhatsApp ? (t) => `*${t}*` : (t) => t;
+    const L = [];
+    if (!R.vs.length) return `Todavía nadie me ha contado qué tal fue el ${que} del ${dia}. ¡Cuéntamelo tú primero!`;
+    L.push(`${b(`Resumen del ${que} del ${dia}`)} ${cara ? cara[1] : ''}`);
+    L.push(`${R.vs.length === 1 ? 'Me lo ha contado 1 persona' : `Me lo han contado ${R.vs.length} personas`} y la nota media es ${R.media.toFixed(1).replace('.', ',')}/5 (${cara ? cara[2].toLowerCase() : ''}).`);
+    L.push(R.media >= 4.3 ? '¡Qué nivel! Así da gusto vigilar los cables 🔌' : R.media >= 3.5 ? 'Buen ensayo, se nota que vamos sonando 🤘' : R.media >= 2.5 ? 'Ni fu ni fa. El próximo lo petamos 💪' : 'Un ensayo de esos… Tranquilos, hasta los mejores tienen días malos 🫂');
+    if (R.bien.length) L.push('', `👍 ${b('Salió bien')}: ${R.bien.slice(0, 6).map(x => x.c.titulo + (x.n > 1 ? ` (${x.n})` : '')).join(', ')}`);
+    if (R.repasar.length) L.push('', `🔁 ${b('Hay que repasar')}: ${R.repasar.slice(0, 6).map(x => x.c.titulo + (x.n > 1 ? ` (${x.n})` : '')).join(', ')}`, 'Las pongo arriba en el plan del próximo ensayo 📋');
+    if (R.notas.length) L.push('', `💬 ${b('Comentarios')}`, ...R.notas.slice(0, 5).map(v => `• ${apodoDe(v.nombre)}: ${v.nota_t}`));
+    if (R.faltan.length) L.push('', `⏳ Falta que me lo cuenten: ${R.faltan.map(apodoDe).join(', ')}`);
+    return L.join('\n');
+  }
+  function tarjetaCeratiValora() {
+    const e = ensayoPorValorar();
+    if (!e) return '';
+    const cuando = isoDay(new Date()) === e.fecha ? 'de hoy' : diasHasta(e) === -1 ? 'de ayer' : 'del ' + fmt(toDate(e.fecha), { weekday: 'long' });
+    const que = e.tipo === 'concierto' ? 'el concierto' : 'el ensayo';
+    return `<div class="cer-asis cer-valora">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>¿Qué tal ${que} ${cuando}? Cuéntamelo y hago el resumen para la banda 📝</p>
+      <div class="caras">${CARAS.map(([k, em, t]) => `<button class="cara" data-vcara="${k}" data-vev="${esc(e.id)}" aria-label="${t}">${em}</button>`).join('')}</div>
+      <button class="lnk" data-act="valora-saltar" data-vev="${esc(e.id)}">Ahora no</button></div></div>`;
+  }
+  function seccionValorar(id) {
+    const e = evento(id);
+    if (!e) return '<p class="empty-state">No encuentro ese ensayo.</p>';
+    const yo = S.perfil.nombre, mio = valoracionesDe(e).find(v => v.nombre === yo);
+    const B = S.valoraBorr && S.valoraBorr.id === id ? S.valoraBorr : (S.valoraBorr = { id, nota: mio ? String(mio.nota) : '', bien: new Set(mio ? mio.bien : []), rep: new Set(mio ? mio.repasar : []), texto: mio ? mio.nota_t : '' });
+    const que = e.tipo === 'concierto' ? 'el concierto' : 'el ensayo';
+    const cs = cancionesDelEnsayo(e);
+    const chips = (k, set) => `<div class="v-chips">${cs.map(c => `<button class="chip-f ${set.has(c.id) ? 'on' : ''}" data-vchip="${k}" data-vid="${esc(c.id)}">${esc(c.titulo)}</button>`).join('')}</div>`;
+    return `<h1 class="h-title" style="margin:6px 0 4px">¿Qué tal fue?</h1>
+      <div class="nov-escena v-escena">${ceratiImg('nov-cer')}<div class="nov-bocadillo"><p>Cuéntame qué tal ${que} del ${esc(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric' }))}. Con lo que digáis todos hago un resumen y preparo el siguiente plan.</p></div></div>
+      <div class="section-label"><span>¿Cómo ha ido?</span></div>
+      <div class="caras grandes">${CARAS.map(([k, em, t]) => `<button class="cara ${B.nota === k ? 'on' : ''}" data-vcara="${k}" data-vev="${esc(e.id)}"><span>${em}</span><small>${t}</small></button>`).join('')}</div>
+      <div class="section-label"><span>👍 ¿Qué salió bien?</span><small>Toca las canciones</small></div>${chips('bien', B.bien)}
+      <div class="section-label"><span>🔁 ¿Qué hay que repasar?</span><small>Saldrán primero en el próximo plan</small></div>${chips('rep', B.rep)}
+      <div class="section-label"><span>💬 ¿Algo más?</span><small>Opcional</small></div>
+      <textarea id="v-texto" class="inp" rows="3" maxlength="300" placeholder="El final de By the Way se nos va de tempo…">${esc(B.texto || '')}</textarea>
+      <button class="btn" style="margin-top:12px" data-act="valora-enviar" data-vev="${esc(e.id)}">${S.guardando ? 'Enviando…' : mio ? 'Cambiar mi opinión' : 'Contárselo a Cerati Jr. 🦝'}</button>`;
+  }
+  function seccionResumen(id) {
+    const e = evento(id);
+    if (!e) return '<p class="empty-state">No encuentro ese ensayo.</p>';
+    const R = resumenDe(e), yo = S.perfil.nombre, mio = R.vs.find(v => v.nombre === yo);
+    const fui = ((((S.asis || {})[claveEv(e)] || {})[yo] || {}).respuesta) !== 'no';
+    const cara = R.media ? CARAS[Math.round(R.media) - 1] : null;
+    const lista = (l, cls) => l.length ? `<div class="v-res ${cls}">${l.map(x => `<button class="row" data-song="${esc(x.c.id)}"><div class="rt">${esc(x.c.titulo)}</div><span class="v-n">${'●'.repeat(Math.min(x.n, 6))}</span></button>`).join('')}</div>` : '<p class="hint">Nadie ha marcado ninguna.</p>';
+    return `<h1 class="h-title" style="margin:6px 0 4px">Resumen de Cerati Jr.</h1>
+      <div class="nov-escena v-escena">${ceratiImg('nov-cer')}<div class="nov-bocadillo"><p class="v-texto">${esc(textoResumen(e, R, false))}</p></div></div>
+      ${R.vs.length ? `<div class="v-stats"><div><b>${cara ? cara[1] : ''} ${R.media.toFixed(1).replace('.', ',')}</b><small>nota media</small></div><div><b>${R.vs.length}</b><small>opiniones</small></div><div><b>${R.repasar.length}</b><small>a repasar</small></div></div>
+        <div class="section-label"><span>🔁 A repasar</span><small>Van primero en el próximo plan</small></div>${lista(R.repasar, 'rep')}
+        <div class="section-label"><span>👍 Salió bien</span></div>${lista(R.bien, 'bien')}` : ''}
+      <div class="btns2" style="margin-top:12px">${R.vs.length ? `<button class="btn wa" data-cerati="resumen" data-evc="${esc(e.id)}">📣 Mandar al grupo</button>` : ''}
+        ${respuestasOK() && yo && fui ? `<button class="btn sec" data-sec="valorar:${esc(e.id)}">${mio ? '✏️ Cambiar mi opinión' : '🦝 Dar mi opinión'}</button>` : ''}</div>
+      ${R.repasar.length ? '<button class="row prep-link" data-sec="hoy" style="margin-top:10px"><div class="rt">📋 Ver el plan del próximo ensayo<small>Ya tiene en cuenta lo que hay que repasar</small></div><span>›</span></button>' : ''}`;
   }
 
   /* ---------- Sin conexión: lo que se apunta se guarda en el móvil y se envía al volver la red ---------- */
@@ -5575,6 +5682,9 @@
         if (ev.inicio) {
           const antes = new Date(inicio.getTime() - 2 * 3600000);
           if (antes > ahora) { const [tt, bb] = avisoCerati('antes', ev); lista.push({ id: hashId(ev.id + 'h'), title: tt, body: bb, largeIcon: 'cerati', schedule: { at: antes, allowWhileIdle: true } }); }
+          // Al acabar, Cerati pregunta qué tal fue (si no has dicho que no ibas)
+          const tras = new Date(finEvento(ev).getTime() + 20 * 60000);
+          if (((((S.asis || {})[claveEv(ev)] || {})[S.perfil.nombre] || {}).respuesta) !== 'no') { const [tt, bb] = avisoCerati('tras', ev); lista.push({ id: hashId(ev.id + 't'), title: tt, body: bb, largeIcon: 'cerati', schedule: { at: tras, allowWhileIdle: true }, extra: { sec: 'valorar:' + ev.id } }); }
         }
       }
       // Cuenta atrás del concierto: 7 días y 3 días antes
@@ -5768,7 +5878,7 @@
       html += `<div class="next"><div class="kicker">Calendario</div><div class="when">Sin ensayos a la vista</div><div class="meta">Cuando Samuel añada uno aparecerá aquí.</div></div>`;
     }
 
-    html += tarjetaCeratiAsis();
+    html += tarjetaCeratiValora() || tarjetaCeratiAsis();
     html += tarjetaConcierto();
     html += `<div class="seg can-seg" role="tablist"><button class="${S.cvista !== 'carpetas' ? 'on' : ''}" data-cvista="setlist" role="tab">🎵 Setlist</button><button class="${S.cvista === 'carpetas' ? 'on' : ''}" data-cvista="carpetas" role="tab">📁 Repertorio</button></div>`;
     if (S.cvista === 'carpetas') return html + vistaRepertorio();
@@ -6085,6 +6195,7 @@
       ${e.tipo !== 'concierto' ? bloquePlan(e) : ''}
       ${bloqueActa(e)}
       ${gig && proximoConcierto() === e ? `<button class="row prep-link" data-sec="conc"><div class="rt">🎤 Preparación del concierto · ${prepConcierto(e).pct}%<small>Canciones flojas, material y quién lleva a quién</small></div><span>›</span></button>` : ''}
+      ${finEvento(e) <= new Date() ? `<button class="cerati-btn" data-sec="resumen:${esc(e.id)}"><img src="img/cerati.png" alt=""><span><b>Resumen de Cerati Jr.</b><small>${(() => { const n = valoracionesDe(e).length; return n ? `${n} opini${n === 1 ? 'ón' : 'ones'} · qué salió bien y qué repasar` : 'Cuéntale qué tal fue y lo resume para la banda'; })()}</small></span><span class="chev">›</span></button>` : ''}
       ${bloqueTareas(e)}
       ${bloqueChecklist(e)}
       ${bloqueComentarios('e:' + claveEv(e))}
@@ -6539,6 +6650,21 @@
         .then(() => { toast(`Apuntados ${d.prac} min de ${c.titulo} 💪`); if (window.ARTE) ARTE.confeti(60); }).catch(err => toast('No se pudo apuntar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
+    }
+    if (d.vcara) {
+      const e = evento(d.vev); if (!e) return;
+      if (!S.valoraBorr || S.valoraBorr.id !== e.id) { S.valoraBorr = null; abrirDetalle('seccion', 'valorar:' + e.id); }
+      const t = document.getElementById('v-texto'); if (t && S.valoraBorr) S.valoraBorr.texto = t.value;
+      if (S.valoraBorr) S.valoraBorr.nota = d.vcara;
+      if (window.ARTE) ARTE.sonido('nota');
+      renderPanel(); return;
+    }
+    if (d.vchip) {
+      const B = S.valoraBorr; if (!B) return;
+      const t = document.getElementById('v-texto'); if (t) B.texto = t.value;
+      const set = d.vchip === 'bien' ? B.bien : B.rep, otro = d.vchip === 'bien' ? B.rep : B.bien;
+      if (set.has(d.vid)) set.delete(d.vid); else { set.add(d.vid); otro.delete(d.vid); }
+      const y = $('#panel').scrollTop; renderPanel(); $('#panel').scrollTop = y; return;
     }
     if (d.cerati) { const e = evento(d.evc); if (e) abrirCerati(e, d.cerati); return; }
     if (d.prep) {
@@ -7072,6 +7198,17 @@
         llamarScript({ accion: 'comprobar', pin: v })
           .then(() => { S.pin = v; store.set('pin', v); render(); toast('Edición activada'); })
           .catch(err => toast(err.message === 'PIN incorrecto' ? 'PIN incorrecto' : 'No se pudo comprobar: ' + err.message));
+        break;
+      }
+      case 'valora-saltar': { const e = evento(d.vev); if (e) { const l = store.get('valoraSaltada', []); l.push(claveEv(e)); store.set('valoraSaltada', l.slice(-30)); toast('Vale, ya me lo contarás 🦝'); render(); } break; }
+      case 'valora-enviar': {
+        const B = S.valoraBorr, e = evento(d.vev); if (!B || !e || S.guardando) break;
+        const t = document.getElementById('v-texto'); if (t) B.texto = t.value.trim().slice(0, 300);
+        if (!B.nota) { toast('Pon una carita primero 🙂'); break; }
+        S.guardando = true;
+        enviarRespuesta({ tipo: 'valora', ensayo: claveEv(e), respuesta: B.nota, detalle: JSON.stringify({ bien: [...B.bien], repasar: [...B.rep], nota: B.texto || '' }) })
+          .then(() => { toast(+B.nota >= 4 ? '🦝 ¡Me lo apunto! Qué buen ensayo 🤘' : '🦝 Apuntado. Lo tengo en cuenta para el próximo'); S.valoraBorr = null; abrirDetalle('seccion', 'resumen:' + e.id); if (window.ARTE) ARTE.sonido('acorde'); })
+          .catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
         break;
       }
       case 'nov-sig': if (S.nov && S.nov.i < S.nov.pasos.length - 1) { S.nov.i++; pintarNovedad(); } break;
