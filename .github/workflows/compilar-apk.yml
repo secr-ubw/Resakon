@@ -61,6 +61,19 @@ jobs:
           cd "$APP_DIR"
           npx capacitor-assets generate --android || echo "AVISO - no se pudieron generar los iconos"
 
+      - name: Firebase (notificaciones push)
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GSJ" ]; then
+            printf '%s' "$GSJ" > "$APP_DIR/android/app/google-services.json"
+            python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print('Firebase:', d['project_info']['project_id'])" "$APP_DIR/android/app/google-services.json"
+          else
+            echo "AVISO - falta el Secret GOOGLE_SERVICES_JSON: la APK se compila sin notificaciones push"
+          fi
+          M="$APP_DIR/android/app/src/main/AndroidManifest.xml"
+          grep -q POST_NOTIFICATIONS "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>#' "$M"
+
       - name: Sincronizar la web con Android
         run: cd "$APP_DIR" && npx cap sync android
 
