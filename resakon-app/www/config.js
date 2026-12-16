@@ -66,8 +66,8 @@ window.RESAKON_CONFIG = {
     { nombre: 'Samuel', inst: 'bajo',     rol: 'Bajo' }
   ],
 
-  // Chat de la banda: apagado por ahora. Pon true para volver a activarlo.
-  chat: false,
+  // Chat de la banda (true = activado; false lo oculta)
+  chat: true,
 
   // Notificaciones push (servidor de Apps Script + Firebase). Ver GUIA.md → «Servidor de notificaciones».
   // Estos datos NO son secretos: Firebase los hace públicos a propósito.

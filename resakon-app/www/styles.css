@@ -1264,7 +1264,7 @@ html[data-patron="confeti"] body:not(.con-fondo)::before, .pt-confeti { backgrou
 .lg-bar { display: block; width: 80%; margin-top: 4px; }
 
 /* ===== Chat ===== */
-.tabs { grid-template-columns: repeat(6, 1fr); }
+.tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .tab { position: relative; }
 .tab-badge { position: absolute; top: 6px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #ff3b4f; color: #fff; font-style: normal; font-size: 10.5px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 .tab-badge[hidden] { display: none; }
@@ -1328,7 +1328,7 @@ html[data-patron="confeti"] body:not(.con-fondo)::before, .pt-confeti { backgrou
 .colores-m .cm.cogido span { color: #fff; font-weight: 800; font-size: 13px; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 
 /* Sin chat: barra de abajo con 4 pestañas */
-body.sin-chat .tabs { grid-template-columns: repeat(5, 1fr); }
+body.sin-chat .tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tab[hidden] { display: none; }
 /* Miembros en el control maestro */
 .mb-b { width: auto !important; padding: 8px 10px !important; flex: none; }
@@ -1760,7 +1760,7 @@ html[data-patron="galaxia"] body:not(.con-fondo)::before, .pt-galaxia { backgrou
 /* ===== Botón «＋ Añadir» en la barra de abajo ===== */
 .tab-mas { color: var(--text); }
 .tab-mas .mas-c { width: 44px; height: 32px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #00a8ff)); color: #fff; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 40%, transparent); transition: transform .15s; }
-.tab-mas .mas-c svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.6; fill: none; stroke-linecap: round; }
+.tab-mas .mas-c svg { padding: 0; border-radius: 0; background: none !important; box-sizing: content-box; width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.6; fill: none; stroke-linecap: round; }
 .tab-mas:active .mas-c { transform: scale(.9) rotate(90deg); }
 :root[data-estilo="terminal"] .tab-mas .mas-c, :root[data-estilo="jazz"] .tab-mas .mas-c, :root[data-estilo="minimal"][data-theme="dark"] .tab-mas .mas-c, :root[data-estilo="metal"] .tab-mas .mas-c { color: #111; }
 .mas-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 6px; }
@@ -1816,3 +1816,12 @@ button.cpc-main { cursor: pointer; }
 .rec-txt { margin: 8px 0 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chips-f.rec-fil { flex-wrap: wrap; overflow: visible; }
 .rec { justify-items: stretch; } .rec > * { width: 100%; text-align: left; } .rec-h { justify-content: flex-start; } .rec-l { justify-items: start; } .rec-pie { justify-content: flex-start; }
+/* Barra de abajo con 6 botones en móviles estrechos */
+.tab { min-width: 0; }
+.tab > span:not(.mas-c) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 360px) {
+  .tabs:not(.x) .tab svg { width: 44px; padding: 4px 11px; }
+  .tab, .tabs .tab span { font-size: 9.5px; letter-spacing: -.02em; }
+  .tab-mas .mas-c { width: 40px; }
+  .tabs:not(.x) .tab-mas .mas-c svg { width: 20px; height: 20px; padding: 0; }
+}
