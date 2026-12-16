@@ -3,7 +3,7 @@ import glob, os, shutil, sys
 app = sys.argv[1]                                   # carpeta de la app (donde está package.json)
 w = os.path.join(app, 'extras', 'widget')
 main = os.path.join(app, 'android', 'app', 'src', 'main')
-for sub, f in [('layout', 'widget_ensayo.xml'), ('xml', 'widget_ensayo_info.xml'), ('drawable', 'widget_fondo.xml')]:
+for sub, f in [('layout', 'widget_ensayo.xml'), ('xml', 'widget_ensayo_info.xml'), ('drawable', 'widget_fondo.xml'), ('drawable', 'cerati.png')]:   # cerati.png: la cara de Cerati Jr. en los avisos
     os.makedirs(os.path.join(main, 'res', sub), exist_ok=True)
     shutil.copy(os.path.join(w, f), os.path.join(main, 'res', sub, f))
 act = glob.glob(os.path.join(main, 'java', '**', 'MainActivity.java'), recursive=True)

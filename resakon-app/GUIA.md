@@ -489,6 +489,12 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - **🚗 Transporte**: cada uno elige *Llevo coche* (con las plazas libres), *Necesito que me lleven* o *Voy por mi cuenta*. Los que necesitan coche pulsan «Voy con …» en un coche con sitio.
 - El porcentaje es la media de las tres cosas. Quien ha dicho «No puedo» al concierto no cuenta.
 
+### 🦝 Cerati Jr., el mapache de la app
+- **Novedades**: la primera vez que abres una versión nueva, Cerati Jr. sale y te cuenta lo nuevo paso a paso (botón «Probarlo» para ir directo). Se puede volver a ver en **Yo → Novedades de la app**. El aviso de «versión nueva de la APK» también lo da él.
+- **Te pregunta si vas**: si hay un ensayo o concierto en los próximos 4 días y no has respondido, en Canciones sale Cerati con los botones Voy / Llego tarde / No puedo.
+- **Avisos del móvil (APK)**: los recordatorios los manda él, con su cara y frases que cambian: la víspera (te pregunta si vas o te recuerda lo que pusiste), 2 horas antes («Coge el bajo, que te conozco»), 7 y 3 días antes del concierto (con el % preparado) y, como Duo, si pasas 4 días sin abrir la app te dice que te echa de menos. Todo se apaga con **Yo → Avisos → Recordatorios de ensayos**.
+- Para que también firme los avisos de «nuevo ensayo en el calendario» (notificaciones push), hay que volver a pegar `extras/servidor-notificaciones/Codigo.gs` en el Apps Script. Es opcional.
+
 ### 🦝 Cerati Jr. avisa por WhatsApp
 En cada ensayo o concierto que no ha pasado: **Cerati Jr. lo avisa por WhatsApp**. El mapache de la banda escribe el mensaje y se abre WhatsApp para elegir el grupo. Tres tipos: **📣 Anunciar** (fecha, hora, sitio, canciones y quién va), **⏳ Recordar a los que faltan** (solo los que no han respondido) y, en conciertos, **🎤 Cuenta atrás** (días, % preparado, canciones flojas, material pendiente y coches). El texto se puede cambiar antes de enviarlo; «🎲 Que lo diga de otra forma» cambia las frases. No es un bot que escriba solo: WhatsApp no deja eso gratis, así que lo envía quien pulsa.
 
