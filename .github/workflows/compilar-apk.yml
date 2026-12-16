@@ -74,6 +74,11 @@ jobs:
           M="$APP_DIR/android/app/src/main/AndroidManifest.xml"
           grep -q POST_NOTIFICATIONS "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>#' "$M"
 
+      - name: Widget «Próximo ensayo» (pantalla de inicio)
+        run: |
+          if [ -f "$APP_DIR/extras/widget/instalar-widget.py" ]; then python3 "$APP_DIR/extras/widget/instalar-widget.py" "$APP_DIR";
+          else echo "AVISO - no está extras/widget: la APK se compila sin widget"; fi
+
       - name: Sincronizar la web con Android
         run: cd "$APP_DIR" && npx cap sync android
 
