@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.view.View;
 import android.widget.RemoteViews;
 
 import org.json.JSONArray;
@@ -46,6 +47,8 @@ public class ProximoEnsayoWidget extends AppWidgetProvider {
         String cuando = "Sin ensayos a la vista";
         String lugar = "Abre la app para ver el calendario";
         String estado = "";
+        String conc = "";
+        String fechaMostrada = "";
         try {
             String raw = context.getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE).getString("widget", null);
             if (raw != null) {
@@ -67,6 +70,7 @@ public class ProximoEnsayoWidget extends AppWidgetProvider {
                     kicker = (concierto ? "PRÓXIMO CONCIERTO" : "PRÓXIMO ENSAYO") + " · " + diasHasta(dIni);
                     String dia = new SimpleDateFormat("EEEE d 'de' MMMM", new Locale("es", "ES")).format(dIni);
                     cuando = Character.toUpperCase(dia.charAt(0)) + dia.substring(1) + (inicio.isEmpty() ? "" : " · " + inicio + (fin.isEmpty() ? "" : "–" + fin));
+                    fechaMostrada = concierto ? fecha : "";
                     lugar = e.optString("lugar", "");
                     if (lugar.isEmpty()) lugar = concierto ? "Concierto de Resakon" : "Ensayo de Resakon";
                     String mia = e.optString("mia", "");
@@ -74,6 +78,22 @@ public class ProximoEnsayoWidget extends AppWidgetProvider {
                     String tu = "si".equals(mia) ? "✓ Vas" : "tarde".equals(mia) ? "⏱ Llegas tarde" : "no".equals(mia) ? "✕ No puedes" : "¿Vas? Responde en la app";
                     estado = tu + (van > 0 ? "  ·  " + van + (van == 1 ? " va" : " van") : "");
                     break;
+                }
+                // Cuenta atrás al próximo concierto y cuánto falta por preparar
+                JSONObject c = datos.optJSONObject("conc");
+                if (c != null) {
+                    String cf = c.optString("fecha", "");
+                    Date dc = iso.parse(cf + " " + (c.optString("inicio", "").isEmpty() ? "23:59" : c.optString("inicio", "")));
+                    if (dc != null && dc.getTime() + 3 * 3600000L > ahora) {
+                        int prep = c.optInt("prep", 0), flojas = c.optInt("flojas", 0);
+                        String extra = prep + "% preparado" + (flojas > 0 ? " · " + flojas + (flojas == 1 ? " floja" : " flojas") : "");
+                        if (cf.equals(fechaMostrada)) conc = "🎤 " + extra;
+                        else {
+                            String d = diasHasta(dc).toLowerCase(new Locale("es", "ES"));
+                            String sitio = c.optString("lugar", "");
+                            conc = "🎤 " + (sitio.isEmpty() ? "Concierto" : sitio) + " " + d + " · " + extra;
+                        }
+                    }
                 }
             }
         } catch (Exception e) {
@@ -83,6 +103,8 @@ public class ProximoEnsayoWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.w_cuando, cuando);
         v.setTextViewText(R.id.w_lugar, lugar);
         v.setTextViewText(R.id.w_estado, estado);
+        v.setTextViewText(R.id.w_conc, conc);
+        v.setViewVisibility(R.id.w_conc, conc.isEmpty() ? View.GONE : View.VISIBLE);
 
         Intent abrir = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (abrir != null) {
