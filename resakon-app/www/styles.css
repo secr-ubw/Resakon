@@ -2022,3 +2022,23 @@ body.con-chat-fab .main { padding-bottom: calc(var(--tabs-h) + var(--safe-bottom
 .aviso.cer-version img { width: 48px; height: 48px; object-fit: contain; }
 .aviso.cer-version b, .aviso.cer-version small { display: block; }
 .yo-nov { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
+
+/* ---------- v64 · Cerati Jr. resume el ensayo ---------- */
+.cer-valora { background: linear-gradient(135deg, rgba(0, 168, 255, .14), transparent 75%), var(--bg-2); border-color: rgba(0, 168, 255, .45); }
+.caras { display: flex; gap: 6px; margin-top: 8px; }
+.cara { flex: 1; min-width: 0; font-size: 24px; line-height: 1; padding: 8px 0; border-radius: 12px; background: var(--bg); border: 2px solid var(--line); transition: transform .12s; }
+.cara:active { transform: scale(.92); }
+.caras.grandes .cara { display: grid; justify-items: center; gap: 4px; font-size: 30px; padding: 10px 0 8px; }
+.caras.grandes .cara small { font-size: 11px; font-weight: 700; color: var(--muted); }
+.cara.on { border-color: var(--accent); background: var(--accent-soft); transform: scale(1.06); }
+.cer-valora .lnk { margin-top: 8px; font-size: 13px; }
+.v-escena { margin: 6px 0 4px; min-height: 0; }
+.v-texto { white-space: pre-line; font-weight: 500 !important; font-size: 14px !important; }
+.v-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 2px; }
+.v-stats div { padding: 10px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); text-align: center; }
+.v-stats b { display: block; font-family: var(--display); font-size: 20px; }
+.v-stats small { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.v-res .row { width: 100%; text-align: left; }
+.v-n { color: var(--accent); letter-spacing: 2px; font-size: 12px; }
+.v-res.rep .v-n { color: var(--gig); }
