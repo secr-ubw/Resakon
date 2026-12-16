@@ -118,15 +118,17 @@
       const ok = (r) => validas.add(claveFila(r));
       let cuotaCfg = null, cierreGlobal = 0;
       const admin = ADMIN();
+      let falloFirma = false;
       const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
         const adm = claves[admin];
-        if (!d || !adm || !adm.v || !d.a || !d.av || sha256(d.a) !== adm.v) return false;
+        if (!d || !adm || !adm.v || !d.a || !d.av) return false;
+        if (sha256(d.a) !== adm.v) { falloFirma = true; return false; }
         claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
       };
-      for (const r of todas) {
-        if (!r.nombre) continue;
+      const cuerpo = (r) => {
+        if (!r.nombre) return;
         if (r.tipo === 'clave') {
-          const d = leerJSON(r.detalle); if (!d) continue;
+          const d = leerJSON(r.detalle); if (!d) return;
           const obj = r.ensayo || r.nombre, cur = claves[obj];
           if (obj === r.nombre) {
             if (!cur || !cur.v) { if (d.v && Number.isInteger(d.n) && (!cur || d.n === cur.n + 1)) { claves[obj] = { n: d.n, v: d.v, t: r.t }; ok(r); } }
@@ -145,7 +147,7 @@
           if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
         } else if (r.tipo === 'cancionapp' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
-          if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, k: claveFila(r) });
+          if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
         } else if (r.tipo === 'miembro' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
@@ -160,10 +162,22 @@
             else { anulados.add(r.ensayo); anuladoPor[r.ensayo] = r.t; }
           }
         }
+          };
+      // Las firmas de Samuel forman una cadena. Si alguna fila llegó a la hoja más tarde que la siguiente
+      // (por ejemplo, se reenvió al recuperar la conexión), se aparca y se vuelve a probar en cuanto la
+      // cadena avanza: así el orden de llegada no rompe todo lo que viene después.
+      const aparcadas = [];
+      const probar = (r) => { falloFirma = false; cuerpo(r); return !falloFirma; };
+      const desaparcar = () => {
+        let avanza = true;
+        while (avanza && aparcadas.length) { avanza = false; for (let i = 0; i < aparcadas.length; i++) if (probar(aparcadas[i])) { aparcadas.splice(i, 1); avanza = true; break; } }
+      };
+      for (const r of todas) {
+        if (!probar(r)) { aparcadas.push(r); continue; }
+        if (aparcadas.length && r.nombre === admin) desaparcar();
       }
-      return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+      return { aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
     }
-    // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
     function aplicarMiembros(base, ops) {
       const lista = base.map(m => ({ ...m }));
       const limpio = (m) => ({ nombre: String(m.nombre || '').trim().slice(0, 30), apodo: String(m.apodo || '').trim().slice(0, 30) || undefined, inst: String(m.inst || '').trim().slice(0, 20), rol: String(m.rol || '').trim().slice(0, 40) });

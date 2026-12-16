@@ -72,9 +72,17 @@ window.RESAKON_CONFIG = {
   // Notificaciones push (servidor de Apps Script + Firebase). Ver GUIA.md → «Servidor de notificaciones».
   // Estos datos NO son secretos: Firebase los hace públicos a propósito.
   push: {
-    android: false,          // ponlo en true cuando hayas creado el Secret GOOGLE_SERVICES_JSON en GitHub
-    firebase: null,          // pega aquí el objeto firebaseConfig de la app web de Firebase: { apiKey: '…', authDomain: '…', projectId: '…', messagingSenderId: '…', appId: '…' }
-    vapidKey: ''             // Cloud Messaging → Certificados push web → par de claves (la clave pública)
+    android: true,           // el Secret GOOGLE_SERVICES_JSON ya está creado en GitHub
+    // Datos públicos de la app web de Firebase (no son secretos: Firebase los pone en la propia web)
+    firebase: {
+      apiKey: 'AIzaSyBr4Nat6uYTHWhqqInl6ge6SwLl7pWUqAA',
+      authDomain: 'resakon.firebaseapp.com',
+      projectId: 'resakon',
+      storageBucket: 'resakon.firebasestorage.app',
+      messagingSenderId: '407979304766',
+      appId: '1:407979304766:web:a80e149335976754faee6f'
+    },
+    vapidKey: 'BEmWeeCW3MbUuHNaN2tDHiawSqyqJn8TrbQlp3Ah4cU9fibKoEMzw-IIDw6MrlFrp65Lwk_A-9VGqJGT7pUK8eU'   // Cloud Messaging → Certificados push web (clave pública)
   },
 
   // Hora del aviso la víspera de cada ensayo/concierto (formato 24 h)

@@ -109,12 +109,26 @@
   }
 
   /* ---------------- Fechas ---------------- */
+  // Entiende 2026-12-16, 16/12/2026, 16-12-26, «mié 16/12», «16 de diciembre (de 2026)» y el número de serie de Sheets
+  const MESES_ES = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
+  function anioProbable(mes, dia) {
+    const hoy = new Date(), y = hoy.getFullYear();
+    const f = new Date(y, mes - 1, dia);
+    return (hoy - f) / 86400000 > 120 ? y + 1 : y;      // sin año: la próxima vez que llegue esa fecha
+  }
+  function fechaValida(y, mo, d) { const f = new Date(y, mo - 1, d); return y > 2000 && y < 2100 && f.getMonth() === mo - 1 && f.getDate() === d ? `${y}-${pad(mo)}-${pad(d)}` : ''; }
   function parseFecha(s) {
     s = String(s || '').trim();
-    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
-    if (m) { let y = +m[3]; if (y < 100) y += 2000; return `${y}-${pad(m[2])}-${pad(m[1])}`; }
+    if (!s) return '';
+    let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return fechaValida(+m[1], +m[2], +m[3]);
+    m = s.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+    if (m) { let y = +m[3]; if (y < 100) y += 2000; return fechaValida(y, +m[2], +m[1]); }
+    m = norm(s).match(/(\d{1,2})\s*(?:de\s+)?(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\.?(?:\s*(?:de\s+)?(\d{4}))?/);
+    if (m) { const mo = MESES_ES[m[2]], d = +m[1]; return fechaValida(m[3] ? +m[3] : anioProbable(mo, d), mo, d); }
+    m = s.match(/(?:^|\D)(\d{1,2})[\/.\-](\d{1,2})(?!\d|[\/.\-]\d)/);
+    if (m) { const d = +m[1], mo = +m[2]; return fechaValida(anioProbable(mo, d), mo, d); }
+    if (/^\d{5}(\.\d+)?$/.test(s)) { const f = new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000); return fechaValida(f.getUTCFullYear(), f.getUTCMonth() + 1, f.getUTCDate()); }
     return '';
   }
   function parseHora(s) {
@@ -178,9 +192,10 @@
       };
     }).filter(Boolean);
 
+    const ignorados = [];
     const eventos = (raw.eventos || []).map((e, i) => {
       const fecha = parseFecha(e.fecha);
-      if (!fecha) return null;
+      if (!fecha) { if (Object.values(e).some(v => String(v || '').trim())) ignorados.push({ fila: i + 2, fecha: String(e.fecha || '').trim(), tipo: String(e.tipo || '').trim(), lugar: String(e.lugar || '').trim() }); return null; }
       const tipo = norm(e.tipo).startsWith('concier') || norm(e.tipo) === 'bolo' ? 'concierto' : (norm(e.tipo) || 'ensayo');
       const refs = String(e.canciones || '').split(/[;\n]/).map(s => s.trim()).filter(Boolean);
       return {
@@ -200,7 +215,7 @@
       };
     }).filter(Boolean).sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
 
-    return { canciones, recursos, eventos };
+    return { canciones, recursos, eventos, ignorados };
   }
 
   const listaHojas = () => (CFG.hojas || []).filter(Boolean);
@@ -277,6 +292,7 @@
       const previa = store.get('cache', null);
       if (previa && Date.now() < store.get('bloqueoEventos', 0)) raw.eventos = previa.raw.eventos;
       S.raw = raw;
+      S.pestanas = [...encontradas]; S.fallosCarga = fallos.slice();
       S.data = normalizar(raw);
       S.origen = 'sheets';
       procesarRespuestas();
@@ -336,12 +352,17 @@
     const firmasHoja = new Set(filas.map(firmaResp));
     const seg = procesarSeguridad([...filas, ...locales0.filter(l => !firmasHoja.has(firmaResp(l)))].sort((a, b) => a.t - b.t));
     aplicarEventosApp(seg.evOps, seg.cancionOps);
+    S.carpetas = construirCarpetas(seg.cancionOps);
     CFG.miembros = aplicarMiembros(MIEMBROS_BASE, seg.miembrosOps);
     // Si Samuel ha quitado a quien usa este móvil, vuelve a la pantalla de elegir nombre
     if (S.origen === 'sheets' && S.perfil.nombre && !CFG.miembros.some(m => m.nombre === S.perfil.nombre)) {
       const n = S.perfil.nombre; S.perfil.nombre = ''; guardarPerfil(); store.set('sesion', {});
       setTimeout(() => toast(`${n} ya no está en la lista de la banda`), 500);
     }
+    // Firmas de Samuel que no se pueden comprobar (sin contar las que ya se repararon)
+    const reparadas = new Set([...filas, ...locales0].filter(r => seg.validas.has(claveFila(r))).map(r => (leerJSON(r.detalle) || {}).rep).filter(Boolean));
+    S.firmasRotas = seg.aparcadas.filter(r => !reparadas.has(claveFila(r)));
+    S.reparadas = reparadas;
     S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas; S.cuotaCfg = seg.cuotaCfg; S.cierreGlobal = seg.cierreGlobal;
     const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
     S.filasHist = filas; S.localesHist = locales0;
@@ -488,15 +509,17 @@
     const ok = (r) => validas.add(claveFila(r));
     let cuotaCfg = null, cierreGlobal = 0;
     const admin = ADMIN();
+    let falloFirma = false;
     const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
       const adm = claves[admin];
-      if (!d || !adm || !adm.v || !d.a || !d.av || sha256(d.a) !== adm.v) return false;
+      if (!d || !adm || !adm.v || !d.a || !d.av) return false;
+      if (sha256(d.a) !== adm.v) { falloFirma = true; return false; }
       claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
     };
-    for (const r of todas) {
-      if (!r.nombre) continue;
+    const cuerpo = (r) => {
+      if (!r.nombre) return;
       if (r.tipo === 'clave') {
-        const d = leerJSON(r.detalle); if (!d) continue;
+        const d = leerJSON(r.detalle); if (!d) return;
         const obj = r.ensayo || r.nombre, cur = claves[obj];
         if (obj === r.nombre) {
           if (!cur || !cur.v) { if (d.v && Number.isInteger(d.n) && (!cur || d.n === cur.n + 1)) { claves[obj] = { n: d.n, v: d.v, t: r.t }; ok(r); } }
@@ -515,7 +538,7 @@
         if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
       } else if (r.tipo === 'cancionapp' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
-        if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, k: claveFila(r) });
+        if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
       } else if (r.tipo === 'miembro' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
@@ -530,8 +553,21 @@
           else { anulados.add(r.ensayo); anuladoPor[r.ensayo] = r.t; }
         }
       }
+        };
+    // Las firmas de Samuel forman una cadena. Si alguna fila llegó a la hoja más tarde que la siguiente
+    // (por ejemplo, se reenvió al recuperar la conexión), se aparca y se vuelve a probar en cuanto la
+    // cadena avanza: así el orden de llegada no rompe todo lo que viene después.
+    const aparcadas = [];
+    const probar = (r) => { falloFirma = false; cuerpo(r); return !falloFirma; };
+    const desaparcar = () => {
+      let avanza = true;
+      while (avanza && aparcadas.length) { avanza = false; for (let i = 0; i < aparcadas.length; i++) if (probar(aparcadas[i])) { aparcadas.splice(i, 1); avanza = true; break; } }
+    };
+    for (const r of todas) {
+      if (!probar(r)) { aparcadas.push(r); continue; }
+      if (aparcadas.length && r.nombre === admin) desaparcar();
     }
-    return { claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+    return { aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
   }
   // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
   function aplicarMiembros(base, ops) {
@@ -677,8 +713,8 @@
       f.addEventListener('submit', (e) => { e.preventDefault(); obs.disconnect(); cerrar(); res(inp.value); });
     });
   }
-  async function firmaMaestra() {
-    const admin = ADMIN(), adm = (S.claves || {})[admin];
+  async function firmaMaestra(estado) {
+    const admin = ADMIN(), adm = estado || (S.claves || {})[admin];
     if (!adm || !adm.v) throw new Error(`${admin} todavía no ha creado su contraseña`);
     if (esperaIntentos(admin)) throw new Error(`Demasiados intentos. Espera ${textoEspera(esperaIntentos(admin))}`);
     const pw = await pedirMaestra();
@@ -770,13 +806,17 @@
         return R === 'del' ? `borró de la caja ${txt}` : R === 'edit' ? `cambió en la caja ${txt}` : `apuntó en la caja ${txt}`;
       }
       case 'post': { const d = leerJSON(r.detalle) || {}; return R === 'hecho' ? 'marcó como publicada una publicación' : R === 'pendiente' ? 'volvió a dejar pendiente una publicación' : R === 'del' ? 'borró una publicación' : R === 'edit' ? `cambió la publicación «${d.texto || ''}»` : `añadió a redes «${d.texto || ''}»`; }
-      case 'cancionapp': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? `quitó «${tituloCancion(r.ensayo)}» del setlist` : R === 'orden' ? 'cambió el orden del setlist' : R === 'edit' ? `cambió la canción «${(d.c || {}).titulo || tituloCancion(r.ensayo)}»` : `añadió «${(d.c || {}).titulo || r.ensayo}» al setlist`; }
+      case 'cancionapp': { const d = leerJSON(r.detalle) || {};
+        if (String(r.ensayo).startsWith('carpeta:')) { const cp = d.carpeta || {}, f = cp.f || {}, nom = f.nombre || (S.carpetas || []).find(x => 'carpeta:' + x.id === r.ensayo)?.nombre || 'una carpeta'; return cp.op === 'del' ? `borró la carpeta «${nom}»` : cp.op === 'add' ? `creó la carpeta «${nom}» (${(f.canciones || []).length} canciones)` : `cambió la carpeta «${nom}» (${(f.canciones || []).length} canciones)`; }
+        return R === 'del' ? `quitó «${tituloCancion(r.ensayo)}» del setlist` : R === 'orden' ? 'cambió el orden del setlist' : R === 'edit' ? `cambió la canción «${(d.c || {}).titulo || tituloCancion(r.ensayo)}»` : `añadió «${(d.c || {}).titulo || r.ensayo}» al setlist`; }
       case 'miembro': { const d = (leerJSON(r.detalle) || {}).m || {}; return R === 'del' ? `quitó a ${r.ensayo} de la banda` : R === 'edit' ? `cambió los datos de ${r.ensayo}${d.rol ? ' (' + d.rol + ')' : ''}` : `añadió a ${r.ensayo} a la banda${d.rol ? ' como ' + d.rol : ''}`; }
       case 'chat': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró un mensaje del chat' : `escribió en el chat: «${String(d.texto || '').slice(0, 80)}»`; }
       case 'reac': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una reacción en el chat' : `reaccionó con ${d.e || ''} en el chat`; }
       case 'idea': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró una idea' : R === 'edit' ? `cambió la idea «${d.titulo || ''}»${d.estado ? ' (' + ((ESTADOS_IDEA.find(e => e[0] === d.estado) || [])[1] || '') + ')' : ''}` : `apuntó una idea de ${tipoIdea(d.tipo)[2].toLowerCase()}: «${d.titulo || ''}»`; }
+      case 'rec': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'borró una recomendación' : R === 'edit' ? `cambió su recomendación «${d.titulo || ''}»` : `recomendó ${d.clase === 'escuchar' ? 'para escuchar' : 'para tocar'}: «${d.titulo || ''}» (${(d.canciones || []).length === 1 ? '1 canción' : (d.canciones || []).length + ' canciones'})`; }
+      case 'recvoto': { const x = (S.recs || []).find(y => y.id === r.ensayo); return `${R === 'del' ? 'quitó su ❤️ de' : 'le dio ❤️ a'} «${x ? x.titulo : 'una recomendación'}»`; }
       case 'ideavoto': { const i = (S.ideas || []).find(x => x.id === r.ensayo); return `${R === 'del' ? 'quitó su apoyo a' : 'apoyó'} la idea «${i ? i.titulo : '…'}»`; }
-      case 'coment': { const d = leerJSON(r.detalle) || {}; if (R === 'del') return 'borró un comentario'; const [t, ...k] = String(d.sobre || '').split(':'); const sob = t === 'c' ? tituloCancion(k.join(':')) : t === 'idea' ? 'una idea' : nombreEvento(k.join(':')); return `comentó en ${sob}: «${String(d.texto || '').slice(0, 80)}»`; }
+      case 'coment': { const d = leerJSON(r.detalle) || {}; if (R === 'del') return 'borró un comentario'; const [t, ...k] = String(d.sobre || '').split(':'); if (t === 'rec') { const x = (S.recs || []).find(y => y.id === k.join(':')); return `respondió a «${x ? x.titulo : 'una recomendación'}»: «${String(d.texto || '').slice(0, 80)}»`; } const sob = t === 'c' ? tituloCancion(k.join(':')) : t === 'idea' ? 'una idea' : nombreEvento(k.join(':')); return `comentó en ${sob}: «${String(d.texto || '').slice(0, 80)}»`; }
       case 'pistas': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó unas pistas separadas' : `${R === 'edit' ? 'cambió' : 'añadió'} las pistas separadas de ${tituloCancion(d.cancion)}`; }
       case 'mapa': { const d = leerJSON(r.detalle) || {}; return R === 'edit' ? 'cambió el mapa de una canción' : `creó el mapa de ${tituloCancion(d.cancion)}`; }
       case 'compra': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó algo de la lista de la compra' : R === 'edit' ? `cambió «${d.que || ''}» en la lista de la compra` : `pidió comprar «${d.que || ''}»${d.urgente ? ' (urgente)' : ''}`; }
@@ -945,7 +985,10 @@
   const ICONOS_AV = ['🎸', '🎤', '🥁', '🎹', '🎵', '🤘', '🔥', '⚡', '🦝', '🎧', '🐺', '🦊', '💀', '🌙', '⭐', '🍺',
     '🎷', '🎺', '🎻', '🪕', '🪘', '🎼', '🎶', '📻', '🦅', '🐉', '🦁', '🐯', '🐸', '🐙', '🦄', '🐼',
     '👽', '🤖', '👻', '🎃', '😎', '🥷', '🧛', '🧙', '🌵', '🌊', '🌈', '☄️', '🌋', '❄️', '🌹', '🍄',
-    '🍕', '🍩', '🌮', '☕', '🕶️', '👑', '💎', '🧨', '🎲', '🛹', '🏍️', '🚀', '🎯', '🏆', '🖤', '💙'];
+    '🍕', '🍩', '🌮', '☕', '🕶️', '👑', '💎', '🧨', '🎲', '🛹', '🏍️', '🚀', '🎯', '🏆', '🖤', '💙',
+    '🪗', '🎙️', '💿', '📀', '🔊', '🎚️', '🎛️', '🪩', '🦇', '🦈', '🐝', '🦉', '🐧', '🦖', '🐢', '🐲',
+    '🦋', '🐞', '🌻', '🌴', '🍀', '🌙', '🌞', '⚡', '🍔', '🍟', '🍉', '🍓', '🧃', '🧉', '🎮', '🕹️',
+    '👾', '🛸', '🧠', '👀', '🤠', '🥸', '🤡', '😈', '🫠', '🧸', '🎨', '📸', '⚽', '🏀', '🛼', '❤️‍🔥'].filter((x, i, a) => a.indexOf(x) === i);
   const COLORES_MIEMBRO = ['#1f4fff', '#00a8ff', '#0f9d58', '#7cb342', '#f29900', '#ff6a3d', '#d93025', '#e91e8c', '#8e24aa', '#5e35b1', '#00897b', '#5d4037'];
   function colorMiembro(nombre) {
     const c = (S.coloresMiembro || {})[nombre];
@@ -1691,7 +1734,6 @@
   const COL_PARTE = (n) => { const t = norm(n); return /intro/.test(t) ? '#7f9bff' : /estrib|coro|chorus/.test(t) ? '#ff6a3d' : /estrof|verso|verse/.test(t) ? '#1f4fff' : /puente|bridge|pre/.test(t) ? '#8e44ff' : /solo/.test(t) ? '#f2a900' : /final|outro|fin/.test(t) ? '#0f9d58' : '#00a8ff'; };
   const leerMapa = (txt) => String(txt || '').split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p[0]).map(([n, c, nota]) => ({ n, c: parseInt(c, 10) || 0, nota: nota || '' }));
   function mapaHTML(partes, mini) {
-    const total = partes.reduce((t, p) => t + (p.c || 4), 0) || 1;
     return `<div class="mapa ${mini ? 'mini' : ''}"><div class="mapa-barra">${partes.map(p => `<span style="flex:${p.c || 4};background:${COL_PARTE(p.n)}" title="${esc(p.n)}"></span>`).join('')}</div>
       ${mini ? `<div class="mapa-mini">${partes.map(p => `<span style="--c:${COL_PARTE(p.n)}">${esc(p.n)}${p.c ? ' ' + p.c : ''}</span>`).join('')}</div>`
         : `<ol class="mapa-lista">${partes.map(p => `<li style="--c:${COL_PARTE(p.n)}"><b>${esc(p.n)}</b><span>${p.c ? p.c + ' compases' : ''}</span>${p.nota ? `<small>${esc(p.nota)}</small>` : ''}</li>`).join('')}</ol>`}</div>`;
@@ -1882,7 +1924,8 @@
   const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const nombresBanda = () => (CFG.miembros || []).map(m => m.nombre);
   function procesarColecciones(rows) {
-    const col = { post: new Map(), contacto: new Map(), prestamo: new Map(), propuesta: new Map(), compra: new Map(), coment: new Map(), mapa: new Map(), pistas: new Map(), chat: new Map(), idea: new Map() };
+    const col = { post: new Map(), contacto: new Map(), prestamo: new Map(), propuesta: new Map(), compra: new Map(), coment: new Map(), mapa: new Map(), pistas: new Map(), chat: new Map(), idea: new Map(), rec: new Map() };
+    const recVotos = {};
     const ideaVotos = {};
     const reac = {}, retos = {}, lecciones = {};
     const cuotaAviso = {};
@@ -1892,6 +1935,7 @@
       if (r.tipo === 'cuota' && r.ensayo) { (cuotaAviso[r.ensayo] = cuotaAviso[r.ensayo] || {})[r.nombre] = r.respuesta !== 'no'; continue; }
       if (r.tipo === 'reto' && r.ensayo) { const w = retos[r.ensayo] = retos[r.ensayo] || {}; if (r.respuesta === 'no') delete w[r.nombre]; else w[r.nombre] = r.t; continue; }
       if (r.tipo === 'leccion' && r.ensayo) { (lecciones[r.nombre] = lecciones[r.nombre] || {})[r.ensayo] = r.t; continue; }
+      if (r.tipo === 'recvoto' && r.ensayo) { const v = new Set(recVotos[r.ensayo] || []); if (r.respuesta === 'del') v.delete(r.nombre); else v.add(r.nombre); recVotos[r.ensayo] = [...v]; continue; }
       if (r.tipo === 'ideavoto' && r.ensayo) { const v = new Set(ideaVotos[r.ensayo] || []); if (r.respuesta === 'del') v.delete(r.nombre); else v.add(r.nombre); ideaVotos[r.ensayo] = [...v]; continue; }
       if (r.tipo === 'reac' && r.ensayo) { const e = (leerJSON(r.detalle) || {}).e; const m = reac[r.ensayo] = reac[r.ensayo] || {}; if (r.respuesta === 'del' || !e) delete m[r.nombre]; else m[r.nombre] = String(e).slice(0, 8); continue; }
       const m = col[r.tipo]; if (!m || !r.ensayo) continue;
@@ -1914,6 +1958,9 @@
     S.retos = retos; S.lecciones = lecciones;
     S.ideas = [...col.idea.values()].filter(i => i.titulo).map(i => ({ ...i, titulo: String(i.titulo).slice(0, 80), texto: String(i.texto || '').slice(0, 3000), enlace: safeUrl(i.enlace) || '' })).sort((a, b) => b.t - a.t);
     S.ideaVotos = ideaVotos;
+    S.recs = [...col.rec.values()].filter(x => x.titulo).map(x => ({ ...x, clase: x.clase === 'escuchar' ? 'escuchar' : 'tocar', titulo: String(x.titulo).slice(0, 80), texto: String(x.texto || '').slice(0, 2000),
+      canciones: (Array.isArray(x.canciones) ? x.canciones : []).slice(0, 60).map(c => ({ t: String((c && c.t) || '').slice(0, 80), a: String((c && c.a) || '').slice(0, 80), link: safeUrl(c && c.link) })).filter(c => c.t) })).sort((a, b) => b.t - a.t);
+    S.recVotos = recVotos;
     S.chat = [...col.chat.values()].filter(m => m.texto).sort((a, b) => a.t - b.t);
     S.reacciones = reac;
     S.pistas = Object.fromEntries([...col.pistas.values()].map(m => [m.cancion, m]));
@@ -2344,10 +2391,6 @@
   /* ---------- Afinador ---------- */
   const NOTAS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const NOTAS_ES = { C: 'Do', 'C#': 'Do#', D: 'Re', 'D#': 'Re#', E: 'Mi', F: 'Fa', 'F#': 'Fa#', G: 'Sol', 'G#': 'Sol#', A: 'La', 'A#': 'La#', B: 'Si' };
-  const CUERDAS = {
-    guitarra: [['E2', 82.41], ['A2', 110.0], ['D3', 146.83], ['G3', 196.0], ['B3', 246.94], ['E4', 329.63]],
-    bajo: [['E1', 41.2], ['A1', 55.0], ['D2', 73.42], ['G2', 98.0]]
-  };
   const Tuner = {
     on: false, modo: 'guitarra', stream: null, ctx: null, an: null, buf: null, raf: 0, ultimo: 0, hist: [],
     async start() {
@@ -2527,6 +2570,7 @@
       ficha: ['Ficha pública', 'Para salas y redes'],
       contactos: ['Contactos', `${S.contactos.length} contacto${S.contactos.length === 1 ? '' : 's'}`],
       chat: ['Chat', (() => { const n = chatNoLeidos(), u = (S.chat || [])[(S.chat || []).length - 1]; return n ? `${n} sin leer` : u ? `${apodoDe(u.autor)}: ${String(u.texto).slice(0, 28)}` : 'Escribe a la banda'; })()],
+      recs: ['Recomendaciones', (() => { const n = (S.recs || []).length, u = (S.recs || [])[0]; return n ? `${n} lista${n > 1 ? 's' : ''} · la última de ${apodoDe(u.autor)}` : 'Canciones para tocar o escuchar'; })()],
       ideas: ['Ideas', (() => { const n = (S.ideas || []).length, u = (S.ideas || [])[0]; return n ? `${n} idea${n > 1 ? 's' : ''} · la última de ${apodoDe(u.autor)}` : 'Canciones, álbumes, letras…'; })()],
       avisos: ['Tablón', `${S.avisos.length} aviso${S.avisos.length === 1 ? '' : 's'}`],
       votos: ['Votaciones', abiertas ? `${abiertas} abierta${abiertas > 1 ? 's' : ''}` : 'Ninguna abierta'],
@@ -2544,7 +2588,7 @@
       ['musica', 'Ensayar', 'Tu semana, fechas, reto, repertorio y asistencia', ['semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
       ['aprender', 'Aprender', 'Escuela, acordes y juegos', ['escuela', 'acordes', 'juegos']],
       ['herr', 'Herramientas', 'Metrónomo, afinador, transportador y grabadora', ['metronomo', 'afinador', 'transporte', 'grabadora']],
-      ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, tablón, votaciones, fotos y Drive' : 'Ideas, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'avisos', 'votos', 'galeria', 'drive']],
+      ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
       ['bolos', 'Conciertos y difusión', 'Salas, ficha pública, redes y contactos', ['salas', 'ficha', 'redes', 'contactos']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
@@ -2590,7 +2634,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -3176,7 +3220,7 @@
     toast(msgs[0] + (msgs.length > 1 ? ` (+${msgs.length - 1})` : ''));
     const LN = plugin('LocalNotifications');
     if (LN && S.perfil.avisos) {
-      LN.checkPermissions().then(p => { if (p.display === 'granted') LN.schedule({ notifications: msgs.slice(0, 5).map((m, i) => ({ id: 900000 + Math.floor(Math.random() * 90000) + i, title: 'Resakon', body: m, schedule: { at: new Date(Date.now() + 1500 + i * 400) } })) }); }).catch(() => {});
+      LN.checkPermissions().then(p => { if (p.display === 'granted') LN.schedule({ notifications: msgs.slice(0, 5).map((m, i) => ({ id: 900000 + Math.floor(Math.random() * 90000) + i, title: 'Resakon', body: m, largeBody: m, schedule: { at: new Date(Date.now() + 1500 + i * 400) } })) }); }).catch(() => {});
     }
   }
 
@@ -4383,6 +4427,329 @@
     S.data = normalizar({ ...S.raw, eventos: [...mapa.values()], canciones: aplicarCancionesApp(S.raw.canciones || [], opsC) });
   }
   const ESTADOS_CANCION = [['', '— Sin etiqueta —'], ['Imprescindible', 'Imprescindible'], ['Nueva', 'Nueva'], ['Repasar', 'Repasar'], ['En pausa', 'En pausa']];
+  /* ---------- Repertorio: carpetas con las canciones que nos sabemos ----------
+     Solo Samuel las crea y las cambia (firmado). Se guardan como un cambio de canciones con
+     «orden» vacío, para que los móviles con versiones anteriores lo acepten sin tocar el setlist
+     y la cadena de firmas siga igual en todos. */
+  const EMOJIS_CARPETA = ['📁', '🎸', '🔥', '🤘', '🎤', '💿', '⭐', '🌙', '🎉', '🍻', '💔', '🌊', '🏆', '🧪', '🎃', '🎄'];
+  const COLORES_CARPETA = [['#1f4fff', 'Azul'], ['#00a8ff', 'Celeste'], ['#0f9d58', 'Verde'], ['#f29900', 'Naranja'], ['#d93025', 'Rojo'], ['#e91e8c', 'Rosa'], ['#8e24aa', 'Morado'], ['#5d4037', 'Marrón'], ['#455a64', 'Gris']];
+  const MAX_CARPETA = 300;
+  function limpiaCarpeta(f) {
+    const txt = (v, n) => String(v ?? '').trim().slice(0, n);
+    const col = COLORES_CARPETA.some(c => c[0] === f.color) ? f.color : '#1f4fff';
+    return {
+      nombre: txt(f.nombre, 40) || 'Carpeta', emoji: EMOJIS_CARPETA.includes(f.emoji) ? f.emoji : '📁', color: col, desc: txt(f.desc, 200),
+      canciones: (Array.isArray(f.canciones) ? f.canciones : []).slice(0, MAX_CARPETA).map(c => ({ t: txt(c && c.t, 80), a: txt(c && c.a, 80), tono: txt(c && c.tono, 20), nota: txt(c && c.nota, 200) })).filter(c => c.t)
+    };
+  }
+  function construirCarpetas(ops) {
+    const m = new Map();
+    (ops || []).forEach(o => {
+      if (!String(o.id).startsWith('carpeta:') || !o.carpeta) return;
+      const id = String(o.id).slice(8), cp = o.carpeta;
+      if (cp.op === 'del') { m.delete(id); return; }
+      if (cp.op === 'add' || cp.op === 'edit') {
+        const prev = m.get(id);
+        m.set(id, { ...limpiaCarpeta(cp.f || {}), id, t: prev ? prev.t : o.t || 0 });
+      }
+    });
+    return [...m.values()].sort((a, b) => (a.t || 0) - (b.t || 0));
+  }
+  const carpeta = (id) => (S.carpetas || []).find(c => c.id === id);
+  const enSetlist = (c) => S.data.canciones.find(x => x.id === slug(c.t) || norm(x.titulo) === norm(c.t));
+  // «Título - Artista - Tono», una por línea (vale también « – », «|» o «/»)
+  function leerLineasCanciones(txt) {
+    return String(txt || '').split('\n').map(l => l.replace(/^\s*\d+[.)-]\s*/, '').trim()).filter(Boolean)
+      .map(l => { const [t, a, tono] = l.split(/\s+[-–—|]\s+|\s*\|\s*/).map(x => x.trim()); return { t, a: a || '', tono: tono || '', nota: '' }; }).filter(c => c.t);
+  }
+  async function guardarCarpeta(op, id, f, msg) {
+    if (S.guardando) return false;
+    const datos = op === 'del' ? {} : limpiaCarpeta(f);
+    const json = JSON.stringify(datos);
+    if (json.length > 30000) { toast('La carpeta es demasiado grande: divídela en dos'); return false; }
+    try {
+      const fm = await firmaMaestra();
+      S.guardando = true;
+      setSesion(ADMIN(), fm.av, true);
+      await enviarRespuesta({ tipo: 'cancionapp', ensayo: 'carpeta:' + id, respuesta: 'orden', detalle: JSON.stringify({ ids: [], carpeta: { op, f: datos }, ...fm }) });
+      procesarRespuestas();
+      toast(msg || (op === 'add' ? `Carpeta «${datos.nombre}» creada 📁` : op === 'del' ? 'Carpeta borrada' : 'Carpeta guardada'));
+      S.guardando = false; renderPanel(true); render();
+      return true;
+    } catch (e) { if (e && e.message !== 'cancelado') toast('No se pudo guardar: ' + (e.message || e)); }
+    S.guardando = false; renderPanel(true); render();
+    return false;
+  }
+  function vistaRepertorio() {
+    const cs = S.carpetas || [], total = cs.reduce((n, c) => n + c.canciones.length, 0), adm = puedeEditar();
+    let h = `<div class="section-label"><span>Lo que nos sabemos${total ? ` · ${total} ${total === 1 ? 'canción' : 'canciones'}` : ''}</span>${adm ? '<small><button class="lnk" data-carp="nueva">＋ Carpeta</button></small>' : ''}</div>`;
+    if (!cs.length) return h + `<div class="carp-vacio"><span>📁</span><p>${adm ? 'Crea carpetas con las canciones que os sabéis: por estilo, para fiestas, para conciertos, las de calentar…' : 'Todavía no hay carpetas. Cuando Samuel las cree, aquí verás todas las canciones que os sabéis, ordenadas por carpetas.'}</p>${adm ? '<button class="btn" data-carp="nueva">＋ Crear la primera carpeta</button>' : ''}</div>`;
+    if (total > 8) h += `<div class="buscador"><input class="inp" id="buscar-rep" type="search" inputmode="search" autocomplete="off" placeholder="Buscar en todas las carpetas…" aria-label="Buscar en el repertorio" value="${esc(S.buscaRep || '')}"></div><div id="rep-res"></div>`;
+    h += `<div class="carps">${cs.map(c => `<button class="carp" data-sec="carpeta:${esc(c.id)}" style="--cc:${c.color}"><span class="carp-tab"></span><span class="carp-e">${c.emoji}</span><b>${esc(c.nombre)}</b><small>${c.canciones.length} ${c.canciones.length === 1 ? 'canción' : 'canciones'}</small></button>`).join('')}</div>`;
+    if (S.buscaRep) setTimeout(buscarRepertorio, 0);
+    return h;
+  }
+  function seccionRepertorio() { return `<h1 class="h-title" style="margin:6px 0 12px">Repertorio</h1>${vistaRepertorio()}`; }
+  function filaCancionCarpeta(c, i, f, adm) {
+    const sl = enSetlist(c);
+    const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${c.t} ${c.a}`.trim());
+    const info = `<span class="cpc-n">${i + 1}</span><span class="rt"><b>${esc(c.t)}</b><small>${esc(c.a || '')}${c.tono ? `${c.a ? ' · ' : ''}Tono ${esc(c.tono)}` : ''}${sl ? `${c.a || c.tono ? ' · ' : ''}<span class="cpc-sl">en el setlist</span>` : ''}</small>${c.nota ? `<small class="cpc-nota">${esc(c.nota)}</small>` : ''}</span>`;
+    return `<li class="cpc" data-busca="${esc(norm(c.t + ' ' + c.a))}">
+      ${sl ? `<button class="cpc-main" data-song="${esc(sl.id)}">${info}</button>` : `<div class="cpc-main">${info}</div>`}
+      ${!sl ? `<button class="icon-btn" data-url="${esc(yt)}" aria-label="Buscar ${esc(c.t)} en YouTube">▶</button>` : ''}
+      ${adm ? `<button class="icon-btn" data-cpcan="${esc(f.id)}|${i}" aria-label="Cambiar ${esc(c.t)}">✎</button>` : ''}</li>`;
+  }
+  function seccionCarpeta(id) {
+    const f = carpeta(id);
+    if (!f) return '<p class="empty-state">Esta carpeta ya no existe.</p>';
+    const adm = puedeEditar();
+    return `<div class="carp-top" style="--cc:${f.color}"><span class="carp-e">${f.emoji}</span><div><h1 class="h-title" style="margin:0">${esc(f.nombre)}</h1><small>${f.canciones.length} ${f.canciones.length === 1 ? 'canción' : 'canciones'}</small></div></div>
+      ${f.desc ? `<p class="hint">${esc(f.desc)}</p>` : ''}
+      ${adm ? `<div class="btns2" style="margin:8px 0 12px"><button class="btn" data-carpadd="${esc(f.id)}">＋ Añadir canciones</button><button class="btn sec" data-carp="${esc(f.id)}">✎ Editar carpeta</button></div>` : ''}
+      ${f.canciones.length > 8 ? `<div class="buscador"><input class="inp" id="buscar-carp" type="search" inputmode="search" autocomplete="off" placeholder="Buscar en esta carpeta…" aria-label="Buscar en la carpeta"></div>` : ''}
+      ${f.canciones.length ? `<ul class="cpcs">${f.canciones.map((c, i) => filaCancionCarpeta(c, i, f, adm)).join('')}</ul><p class="empty-state" id="carp-vacio" hidden>Ninguna canción coincide.</p>
+        <button class="btn sec" data-carpcopiar="${esc(f.id)}" style="margin-top:12px">📋 Copiar la lista</button>`
+        : `<p class="empty-state">Carpeta vacía.${adm ? ' Pulsa «Añadir canciones».' : ''}</p>`}
+      <p class="hint">Las que también están en el setlist se abren con todo (tutoriales, letra, «Me la sé»). Las demás tienen ▶ para buscarlas en YouTube.</p>`;
+  }
+  function buscarRepertorio() {
+    const q = norm(S.buscaRep || '').trim(), box = document.getElementById('rep-res'); if (!box) return;
+    if (!q) { box.innerHTML = ''; return; }
+    const res = [];
+    (S.carpetas || []).forEach(f => f.canciones.forEach((c, i) => { if (norm(c.t + ' ' + c.a).includes(q)) res.push([f, c, i]); }));
+    box.innerHTML = res.length ? `<ul class="cpcs" style="margin-bottom:14px">${res.slice(0, 40).map(([f, c, i]) => filaCancionCarpeta(c, i, f, false).replace('<span class="rt">', `<span class="rt"><em class="cpc-f">${f.emoji} ${esc(f.nombre)}</em>`)).join('')}</ul>` : '<p class="empty-state">Ninguna canción coincide.</p>';
+  }
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'buscar-rep') { S.buscaRep = e.target.value; buscarRepertorio(); }
+    if (e.target.id === 'buscar-carp') {
+      const q = norm(e.target.value).trim(); let n = 0;
+      document.querySelectorAll('#panel .cpcs .cpc').forEach(li => { const ok = !q || li.dataset.busca.includes(q); li.hidden = !ok; if (ok) n++; });
+      const v = document.getElementById('carp-vacio'); if (v) v.hidden = n > 0;
+    }
+  });
+  function editorCarpeta(id) {
+    if (!puedeEditar()) return toast('Solo ' + ADMIN() + ' puede cambiar las carpetas');
+    const f = id === 'nueva' ? null : carpeta(id);
+    formModal(f ? 'Editar carpeta' : 'Nueva carpeta', [
+      { k: 'nombre', label: 'Nombre', req: true, ph: 'Ej.: Rock en español, Para fiestas…', max: 40 },
+      { k: 'emoji', label: 'Icono', type: 'select', opts: EMOJIS_CARPETA },
+      { k: 'color', label: 'Color', type: 'select', opts: COLORES_CARPETA },
+      { k: 'desc', label: 'Descripción (opcional)', type: 'textarea', ph: 'Para qué es esta carpeta' },
+      ...(f ? [] : [{ k: 'lista', label: 'Canciones (opcional, una por línea: Título - Artista - Tono)', type: 'textarea', ph: 'Sin documentos - Los Rodríguez\nLa flaca - Jarabe de Palo - Am' }])
+    ], f || { emoji: '📁', color: '#1f4fff' }, async (v) => {
+      if (f) await guardarCarpeta('edit', f.id, { ...f, nombre: v.nombre, emoji: v.emoji, color: v.color, desc: v.desc });
+      else {
+        const nid = slug(v.nombre).slice(0, 24) + '-' + Date.now().toString(36).slice(-4);
+        if (await guardarCarpeta('add', nid, { nombre: v.nombre, emoji: v.emoji, color: v.color, desc: v.desc, canciones: leerLineasCanciones(v.lista) })) abrirDetalle('seccion', 'carpeta:' + nid);
+      }
+    }, f ? () => { if (confirm(`¿Borrar la carpeta «${f.nombre}» y su lista de ${f.canciones.length} canciones? Las canciones del setlist no se tocan.`)) { if (S.detalle && S.detalle.id === 'carpeta:' + f.id) cerrarDetalle(); guardarCarpeta('del', f.id, {}); } } : null);
+  }
+  function anadirACarpeta(id) {
+    const f = carpeta(id); if (!f || !puedeEditar()) return;
+    const ya = new Set(f.canciones.map(c => norm(c.t)));
+    const del = S.data.canciones.filter(c => !ya.has(norm(c.titulo)));
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="modal-in">
+      <div class="eq-head"><b style="text-transform:none;font-size:22px">Añadir a ${esc(f.emoji + ' ' + f.nombre)}</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      <form id="carp-form" style="display:grid;gap:10px">
+        <label class="lab">Escríbelas, una por línea: Título - Artista - Tono<textarea class="inp" rows="5" id="carp-lineas" placeholder="Sin documentos - Los Rodríguez&#10;Rebelde - Lori Meyers - Em">${esc(S.prefillCarp || '')}</textarea></label>
+        ${del.length ? `<div class="lab">O márcalas del setlist<div class="checks">${del.map(c => `<label class="chk"><input type="checkbox" value="${esc(c.id)}"><span>${esc(c.titulo)}${c.artista ? ' · ' + esc(c.artista) : ''}</span></label>`).join('')}</div></div>` : ''}
+        <button class="btn" type="submit">Añadir</button></form></div>`;
+    S.prefillCarp = '';
+    m.classList.add('open');
+    m.querySelector('#carp-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nuevas = leerLineasCanciones(m.querySelector('#carp-lineas').value);
+      m.querySelectorAll('.checks input:checked').forEach(i => { const c = cancion(i.value); if (c) nuevas.push({ t: c.titulo, a: c.artista || '', tono: c.tono || '', nota: '' }); });
+      const fuera = nuevas.filter(c => !ya.has(norm(c.t)) && (ya.add(norm(c.t)) || true));
+      if (!fuera.length) return toast(nuevas.length ? 'Esas ya estaban en la carpeta' : 'Escribe o marca alguna canción');
+      if (f.canciones.length + fuera.length > MAX_CARPETA) return toast(`Caben ${MAX_CARPETA} canciones por carpeta`);
+      m.classList.remove('open');
+      await guardarCarpeta('edit', f.id, { ...f, canciones: [...f.canciones, ...fuera] }, fuera.length === 1 ? `«${fuera[0].t}» añadida` : `${fuera.length} canciones añadidas`);
+    });
+  }
+  function editorCancionCarpeta(fid, idx) {
+    const f = carpeta(fid), c = f && f.canciones[idx]; if (!c || !puedeEditar()) return;
+    const otras = (S.carpetas || []).filter(x => x.id !== fid);
+    formModal('Canción de la carpeta', [
+      { k: 't', label: 'Título', req: true, max: 80 },
+      { k: 'a', label: 'Grupo o artista', max: 80 },
+      { k: 'tono', label: 'Tono', ph: 'Ej.: Am, Original, -1…', max: 20 },
+      { k: 'nota', label: 'Nota (opcional)', ph: 'Ej.: la cantamos más lenta, solo para fiestas…', max: 200 },
+      { k: 'pos', label: 'Posición en la lista', type: 'number', ph: String(idx + 1) },
+      ...(otras.length ? [{ k: 'mover', label: 'Carpeta', type: 'select', opts: [['', f.emoji + ' ' + f.nombre + ' (esta)'], ...otras.map(o => [o.id, o.emoji + ' ' + o.nombre])] }] : [])
+    ], { ...c, pos: idx + 1 }, async (v) => {
+      const nueva = { t: v.t, a: v.a, tono: v.tono, nota: v.nota };
+      const lista = f.canciones.slice(); lista.splice(idx, 1);
+      if (v.mover) {
+        const dest = carpeta(v.mover);
+        if (dest.canciones.some(x => norm(x.t) === norm(nueva.t))) return toast('Ya está en «' + dest.nombre + '»');
+        if (await guardarCarpeta('edit', dest.id, { ...dest, canciones: [...dest.canciones, nueva] }, 'Pasada a ' + dest.nombre))
+          await guardarCarpeta('edit', f.id, { ...f, canciones: lista }, `«${nueva.t}» movida a ${dest.emoji} ${dest.nombre}`);
+        return;
+      }
+      const p = Math.min(Math.max(1, parseInt(v.pos, 10) || idx + 1), lista.length + 1) - 1;
+      lista.splice(p, 0, nueva);
+      await guardarCarpeta('edit', f.id, { ...f, canciones: lista }, 'Canción guardada');
+    }, () => { const lista = f.canciones.slice(); lista.splice(idx, 1); guardarCarpeta('edit', f.id, { ...f, canciones: lista }, `«${c.t}» quitada de la carpeta`); });
+  }
+
+  /* ---------- Recomendaciones (estilo foro): listas de canciones para tocar o escuchar ---------- */
+  const CLASES_REC = { tocar: ['🎸', 'Para tocar'], escuchar: ['🎧', 'Para escuchar'] };
+  const hace = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : m < 10080 ? `hace ${Math.round(m / 1440)} d` : new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }); };
+  const respuestasDe = (id) => (S.comentarios || []).filter(x => x.sobre === 'rec:' + id);
+  const enRepertorio = (t) => (S.carpetas || []).find(f => f.canciones.some(c => norm(c.t) === norm(t)));
+  function leerLineasRec(txt) {
+    return String(txt || '').split('\n').map(l => l.replace(/^\s*\d+[.)-]\s*/, '').trim()).filter(Boolean).map(l => {
+      const link = (l.match(/https?:\/\/\S+/) || [''])[0];
+      const [t, a] = l.replace(link, '').split(/\s+[-–—|]\s+|\s*\|\s*/).map(x => x.trim()).filter(Boolean);
+      return { t: t || '', a: a || '', link: safeUrl(link) };
+    }).filter(c => c.t).slice(0, 60);
+  }
+  function seccionRecs() {
+    const filtro = S.recFiltro || 'todas', orden = S.recOrden || 'nuevas';
+    let lista = (S.recs || []).filter(x => filtro === 'todas' || x.clase === filtro);
+    const votos = (x) => ((S.recVotos || {})[x.id] || []).length;
+    const ultimo = (x) => Math.max(x.t, x.tEd || 0, ...respuestasDe(x.id).map(c => c.t));
+    lista = lista.slice().sort(orden === 'gustan' ? (a, b) => votos(b) - votos(a) || b.t - a.t : (a, b) => ultimo(b) - ultimo(a));
+    const visto = store.get('recVisto:' + (S.perfil.nombre || ''), 0);
+    setTimeout(() => store.set('recVisto:' + (S.perfil.nombre || ''), Date.now()), 1500);
+    const yo = S.perfil.nombre;
+    return `<h1 class="h-title" style="margin:6px 0 4px">Recomendaciones</h1>
+      <p class="hint" style="margin-top:0">Listas de canciones que recomendáis: para tocar en la banda o solo para escuchar. Comentad, dadle ❤️ a las que os molen y de ahí salen las próximas.</p>
+      ${yo && respuestasOK() ? '<button class="btn" data-recnueva="1" style="margin:4px 0 12px">＋ Nueva recomendación</button>' : ''}
+      <div class="chips-f rec-fil">${[["todas", "Todas"], ['tocar', '🎸 Para tocar'], ['escuchar', '🎧 Para escuchar']].map(([k, l]) => `<button class="chip-f ${filtro === k ? 'on' : ''}" data-recfil="${k}">${l}</button>`).join('')}
+        <button class="chip-f" data-record="${orden === 'gustan' ? 'nuevas' : 'gustan'}">${orden === 'gustan' ? '❤️ Más gustadas' : '🕓 Recientes'} ⇅</button></div>
+      ${lista.length ? `<div class="recs">${lista.map(x => {
+        const nv = votos(x), nr = respuestasDe(x.id).length, nueva = yo && x.autor !== yo && ultimo(x) > visto, [ce, cl] = CLASES_REC[x.clase];
+        return `<button class="rec" data-sec="rec:${esc(x.id)}" style="--mc:${colorMiembro(x.autor)}">
+          <div class="rec-h">${avatar(x.autor, 30)}<span><b>${esc(apodoDe(x.autor))}</b><small>${esc(hace(x.t))}</small></span><span class="rec-c ${x.clase}">${ce} ${cl}</span>${nueva ? '<i class="rec-nuevo">Nuevo</i>' : ''}</div>
+          <div class="rec-t">${esc(x.titulo)}</div>
+          <div class="rec-l">${x.canciones.slice(0, 3).map(c => `<span>♪ ${esc(c.t)}${c.a ? ' · ' + esc(c.a) : ''}</span>`).join('')}${x.canciones.length > 3 ? `<span class="rec-mas">y ${x.canciones.length - 3} más</span>` : ''}</div>
+          <div class="rec-pie"><span>🎵 ${x.canciones.length}</span><span>❤️ ${nv}</span><span>💬 ${nr}</span></div></button>`; }).join('')}</div>`
+        : `<div class="carp-vacio"><span>⭐</span><p>${filtro === 'todas' ? 'Todavía nadie ha recomendado nada. ¡Abre el primer hilo con tus canciones favoritas!' : 'No hay recomendaciones de este tipo.'}</p></div>`}`;
+  }
+  function seccionRec(id) {
+    const x = (S.recs || []).find(y => y.id === id);
+    if (!x) return '<p class="empty-state">Esta recomendación ya no existe.</p>';
+    const yo = S.perfil.nombre, votos = (S.recVotos || {})[x.id] || [], mio = votos.includes(yo), [ce, cl] = CLASES_REC[x.clase];
+    const puede = puedeTocar(x), adm = puedeEditar();
+    return `<div class="rec-top" style="--mc:${colorMiembro(x.autor)}">
+        <div class="rec-h">${avatar(x.autor, 38)}<span><b>${esc(apodoDe(x.autor))}</b><small>${esc(hace(x.t))}${x.tEd ? ' · editada' : ''}</small></span><span class="rec-c ${x.clase}">${ce} ${cl}</span></div>
+        <h1 class="h-title" style="margin:10px 0 0;text-transform:none">${esc(x.titulo)}</h1>
+        ${x.texto ? `<p class="rec-txt">${esc(x.texto)}</p>` : ''}</div>
+      <ul class="cpcs">${x.canciones.map((c, i) => {
+        const sl = enSetlist(c), rp = enRepertorio(c.t);
+        const url = c.link || 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${c.t} ${c.a}`.trim());
+        return `<li class="cpc"><div class="cpc-main"><span class="cpc-n">${i + 1}</span><span class="rt"><b>${esc(c.t)}</b><small>${esc(c.a || '')}${sl ? `${c.a ? ' · ' : ''}<span class="cpc-sl">en el setlist</span>` : rp ? `${c.a ? ' · ' : ''}<span class="cpc-sl">${rp.emoji} ya nos la sabemos</span>` : ''}</small></span></div>
+          <button class="icon-btn" data-url="${esc(url)}" aria-label="Escuchar ${esc(c.t)}">▶</button></li>`; }).join('')}</ul>
+      <div class="btns2" style="margin:12px 0 4px">
+        <button class="btn ${mio ? '' : 'sec'}" data-recvoto="${esc(x.id)}" ${!yo || !respuestasOK() ? 'disabled' : ''}>${mio ? '❤️ Te gusta' : '🤍 Me gusta'}${votos.length ? ' · ' + votos.length : ''}</button>
+        <button class="btn sec" data-reccopiar="${esc(x.id)}">📋 Copiar lista</button></div>
+      ${votos.length ? `<p class="hint" style="margin:4px 0 0">Le gusta a ${esc(votos.map(apodoDe).join(', '))}</p>` : ''}
+      ${adm && x.canciones.length ? `<button class="btn sec" data-recrep="${esc(x.id)}" style="margin-top:8px;width:100%">📁 Pasar canciones al repertorio</button>` : ''}
+      ${puede ? `<div class="btns2" style="margin-top:8px"><button class="btn sec" data-recedit="${esc(x.id)}">✎ Editar</button><button class="btn sec danger" data-recdel="${esc(x.id)}">Borrar</button></div>` : ''}
+      ${bloqueComentarios('rec:' + x.id).replace('<span>Comentarios</span>', '<span>Respuestas</span>').replace('Nadie ha comentado todavía.', 'Nadie ha respondido todavía. ¿Qué te parece la lista? ¿Añadirías alguna?').replace('Escribe un comentario para la banda…', 'Responde o recomienda otra canción…')}`;
+  }
+  function editorRec(id) {
+    const x = id === 'nueva' ? null : (S.recs || []).find(y => y.id === id);
+    if (x && !puedeTocar(x)) return toast('Solo puede cambiarla quien la escribió o ' + ADMIN());
+    if (!S.perfil.nombre || !respuestasOK()) return toast('Primero elige quién eres en «Yo»');
+    formModal(x ? 'Editar recomendación' : 'Nueva recomendación', [
+      { k: 'clase', label: 'Es para…', type: 'select', opts: [['tocar', '🎸 Tocar en la banda'], ['escuchar', '🎧 Escuchar']] },
+      { k: 'titulo', label: 'Título', req: true, ph: 'Ej.: Temazos para el próximo bolo, Lo que escucho esta semana…', max: 80 },
+      { k: 'texto', label: 'Por qué las recomiendas (opcional)', type: 'textarea', ph: 'Cuéntale a la banda qué tienen de bueno' },
+      { k: 'lista', label: 'Canciones, una por línea: Título - Artista (puedes pegar un enlace)', type: 'textarea', ph: 'Mr. Brightside - The Killers\nLa Grange - ZZ Top https://youtu.be/…' }
+    ], x ? { ...x, lista: x.canciones.map(c => [c.t, c.a].filter(Boolean).join(' - ') + (c.link ? ' ' + c.link : '')).join('\n') } : { clase: S.recFiltro === 'escuchar' ? 'escuchar' : 'tocar' }, (v) => {
+      const canciones = leerLineasRec(v.lista);
+      if (!canciones.length) return toast('Pon al menos una canción');
+      const datos = { clase: v.clase, titulo: v.titulo.slice(0, 80), texto: v.texto.slice(0, 2000), canciones };
+      if (JSON.stringify(datos).length > 20000) return toast('Lista demasiado larga');
+      const nid = x ? x.id : 'r:' + nuevoId();
+      enviarCol('rec', nid, x ? 'edit' : 'add', datos, x ? 'Recomendación guardada' : 'Recomendación publicada ⭐').then(() => { if (!x) abrirDetalle('seccion', 'rec:' + nid); });
+    });
+  }
+  function recARepertorio(id) {
+    const x = (S.recs || []).find(y => y.id === id); if (!x) return;
+    const lineas = x.canciones.filter(c => !enRepertorio(c.t)).map(c => [c.t, c.a].filter(Boolean).join(' - ')).join('\n');
+    if (!lineas) return toast('Ya están todas en el repertorio');
+    const cs = S.carpetas || [];
+    if (!cs.length) { editorCarpeta('nueva'); setTimeout(() => { const t = document.querySelector('#gen-form [data-k="lista"]'); if (t) t.value = lineas; const n = document.querySelector('#gen-form [data-k="nombre"]'); if (n) n.value = x.titulo.slice(0, 40); }, 30); return; }
+    S.prefillCarp = lineas;
+    if (cs.length === 1) { anadirACarpeta(cs[0].id); return; }
+    elegirCarpeta();
+  }
+
+  /* ---------- Botón «＋» de la barra de abajo ---------- */
+  function opcionesAnadir() {
+    const adm = puedeEditar();
+    const o = [
+      ['idea', '💡', 'Idea', 'Para una canción, un álbum, una letra…'],
+      ['rec', '⭐', 'Recomendación', 'Canciones para tocar o escuchar'],
+      ['practica', '⏱️', 'Práctica', 'Apunta lo que has practicado'],
+      ['propuesta', '🎵', 'Proponer canción', 'Para votarla entre todos'],
+      ['fecha', '🗓️', 'Votar fechas', 'Para buscar cuándo podéis todos'],
+      ['compra', '🛒', 'Algo que hace falta', 'Cuerdas, baquetas, cables…'],
+      ['prestamo', '🤝', 'Préstamo', 'Material que has prestado o te han dejado'],
+      ['contacto', '📇', 'Contacto', 'Salas, técnicos, otros grupos…'],
+      ['post', '📣', 'Publicación', 'Idea para las redes']
+    ];
+    if (adm) o.unshift(
+      ['evento', '📅', 'Ensayo o concierto', 'Al calendario de todos'],
+      ['cancion', '🎶', 'Canción al setlist', 'Con tono, tempo y letra'],
+      ['carpeta', '📁', 'Carpeta del repertorio', 'Con una lista de canciones'],
+      ['acarpeta', '➕', 'Canciones a una carpeta', 'Lo que ya os sabéis'],
+      ['caja', '💶', 'Dinero en la caja', 'Entrada o gasto'],
+      ['miembro', '👤', 'Miembro', 'Alguien nuevo en la banda']);
+    return o;
+  }
+  function menuAnadir() {
+    const m = document.getElementById('modal');
+    const ops = opcionesAnadir(), adm = puedeEditar();
+    const bloque = (arr) => `<div class="mas-grid">${arr.map(([k, e, t, d]) => `<button class="mas-op" data-mas="${k}"><span class="mas-e">${e}</span><b>${esc(t)}</b><small>${esc(d)}</small></button>`).join('')}</div>`;
+    m.innerHTML = `<div class="modal-in">
+      <div class="eq-head"><b style="text-transform:none;font-size:22px">¿Qué quieres añadir?</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      ${adm ? `<div class="section-label"><span>Solo tú (${esc(ADMIN())})</span></div>${bloque(ops.slice(0, 6))}<div class="section-label"><span>Para todos</span></div>${bloque(ops.slice(6))}` : bloque(ops)}
+    </div>`;
+    m.classList.add('open');
+    vibrar(8);
+  }
+  function irYPulsar(sec, sel) {
+    S.view = 'banda'; store.set('view', S.view); S.detalle = null; S.pila = []; render();
+    abrirDetalle('seccion', sec);
+    if (sel) setTimeout(() => { const b = document.querySelector('#panel ' + sel); if (b) b.click(); }, 80);
+  }
+  function elegirCarpeta() {
+    const cs = S.carpetas || [];
+    if (!cs.length) { editorCarpeta('nueva'); return; }
+    if (cs.length === 1) { anadirACarpeta(cs[0].id); return; }
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="modal-in"><div class="eq-head"><b style="text-transform:none;font-size:22px">¿A qué carpeta?</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+      <div class="carps">${cs.map(c => `<button class="carp" data-carpadd="${esc(c.id)}" style="--cc:${c.color}"><span class="carp-tab"></span><span class="carp-e">${c.emoji}</span><b>${esc(c.nombre)}</b><small>${c.canciones.length} canciones</small></button>`).join('')}</div></div>`;
+    m.classList.add('open');
+  }
+  function accionAnadir(k) {
+    document.getElementById('modal').classList.remove('open');
+    if (!S.perfil.nombre) { toast('Primero elige quién eres en «Yo»'); return; }
+    switch (k) {
+      case 'evento': S.view = 'calendario'; store.set('view', S.view); S.detalle = null; S.pila = []; render(); abrirDetalle('form', { fecha: S.diaSel || null }); break;
+      case 'cancion': editorCancion('nueva'); break;
+      case 'carpeta': editorCarpeta('nueva'); break;
+      case 'acarpeta': elegirCarpeta(); break;
+      case 'caja': irYPulsar('caja', '[data-caja="nuevo-in"]'); break;
+      case 'miembro': irYPulsar('maestro'); S.mbEdit = ''; renderPanel(true); setTimeout(() => { const i = document.getElementById('mb-nombre'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }, 120); break;
+      case 'idea': editorIdea('nueva'); break;
+      case 'rec': irYPulsar('recs'); editorRec('nueva'); break;
+      case 'practica': irYPulsar('practica'); break;
+      case 'propuesta': irYPulsar('votos', '[data-act="proponer"]'); break;
+      case 'fecha': irYPulsar('fechas'); break;
+      case 'compra': irYPulsar('semana'); editorCompra(null); break;
+      case 'prestamo': irYPulsar('prestamos', '[data-prestamo="nuevo"]'); break;
+      case 'contacto': irYPulsar('contactos', '[data-contacto="nuevo"]'); break;
+      case 'post': irYPulsar('redes', '[data-post="nuevo"]'); break;
+    }
+  }
+
   function seccionGestionCanciones() {
     if (!puedeEditar()) return '<p class="empty-state">Solo Samuel puede cambiar las canciones.</p>';
     const cs = S.data.canciones;
@@ -4428,6 +4795,7 @@
   }
   // Canciones: las de la hoja + lo que Samuel añade, cambia, quita o reordena desde la app (firmado)
   function aplicarCancionesApp(base, ops) {
+    ops = ops.filter(o => !String(o.id).startsWith('carpeta:'));
     if (!ops.length) return base;
     const lista = base.map((c, i) => ({ ...c, _id: slug(String(c.titulo || c.cancion || '')), orden: parseInt(c.orden, 10) || i + 1 })).filter(c => c._id);
     const limpia = (c) => { const o = {}; ['titulo', 'artista', 'tono', 'bpm', 'duracion', 'estado', 'explicacion', 'letra'].forEach(k => { if (c[k] !== undefined) o[k] = String(c[k]).slice(0, k === 'letra' ? 8000 : k === 'explicacion' ? 1000 : 80); }); return o; };
@@ -4459,19 +4827,6 @@
   const aDMY = (iso) => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; };
   const filaRaw = (ev) => ({ fecha: aDMY(ev.fecha), inicio: ev.inicio, fin: ev.fin, tipo: ev.tipo, lugar: ev.lugar, canciones: ev.canciones, notas: ev.notas });
 
-  // Aplica el cambio en la copia local para verlo al momento
-  function aplicarLocal(accion, ev, orig) {
-    const raw = { ...(S.raw || DEF) };
-    let evs = [...(raw.eventos || [])];
-    const idx = orig ? evs.findIndex(r => parseFecha(r.fecha) === orig.fecha && parseHora(r.inicio || r.hora || r.hora_inicio) === (orig.inicio || '')) : -1;
-    if (accion === 'crear') evs.push(filaRaw(ev));
-    else if (accion === 'editar' && idx >= 0) evs[idx] = filaRaw(ev);
-    else if (accion === 'borrar' && idx >= 0) evs.splice(idx, 1);
-    raw.eventos = evs;
-    S.raw = raw; S.data = normalizar(raw);
-    store.set('cache', { raw, t: Date.now() });
-    store.set('bloqueoEventos', Date.now() + 6 * 60000);
-  }
 
   async function guardarMiembro(op, nombre, m) {
     if (S.guardando) return;
@@ -4683,7 +5038,7 @@
         const quien = c.nombre === S.perfil.nombre ? null : apodoDe(c.nombre);
         if (quien && vis > ahora) lista.push({ id: hashId('cumple' + c.nombre + isoDay(c.fecha)), title: '🎂 Mañana es el cumple de ' + quien, body: '¡Que no se os olvide felicitarle!', schedule: { at: vis, allowWhileIdle: true } });
       }
-      if (lista.length) await LN.schedule({ notifications: lista.slice(0, 60) });
+      if (lista.length) await LN.schedule({ notifications: lista.slice(0, 60).map(n => ({ ...n, largeBody: n.body })) });
     } catch (e) { console.warn('Avisos', e); }
   }
 
@@ -4696,7 +5051,8 @@
     mes: (() => { const d = new Date(); d.setDate(1); return d; })(),
     diaSel: null,
     perfil: store.get('perfil', { nombre: '', inst: '', avisos: true }),
-    tema: store.get('tema', 'auto'),          // 'claro' | 'noche' | 'auto'
+    tema: store.get('tema', 'auto'),
+    cvista: store.get('cvista', 'setlist'),          // 'claro' | 'noche' | 'auto'
     velo: store.get('velo', 0.75),            // cuánto se tapa el fondo (0 = foto entera, 1 = nada)
     hayFondo: !!store.get('fondo', null) || store.get('hayFondo', false),
     color: store.get('color', 'resakon'),
@@ -4861,6 +5217,8 @@
       html += `<div class="next"><div class="kicker">Calendario</div><div class="when">Sin ensayos a la vista</div><div class="meta">Cuando Samuel añada uno aparecerá aquí.</div></div>`;
     }
 
+    html += `<div class="seg can-seg" role="tablist"><button class="${S.cvista !== 'carpetas' ? 'on' : ''}" data-cvista="setlist" role="tab">🎵 Setlist</button><button class="${S.cvista === 'carpetas' ? 'on' : ''}" data-cvista="carpetas" role="tab">📁 Repertorio</button></div>`;
+    if (S.cvista === 'carpetas') return html + vistaRepertorio();
     const dTotal = duracionSet(S.data.canciones.map(c => c.id));
     html += `<div class="section-label"><span>Setlist · ${S.data.canciones.length} canciones${dTotal.musica ? ' · ' + fmtDur(dTotal.total) : ''}</span>${puedeEditar() ? '<small><button class="lnk" data-sec="gcanciones">✎ Añadir o quitar</button></small>' : inst ? `<small>Tu instrumento: ${esc(INSTR_BY_ID[inst]?.label || '')}</small>` : ''}</div>`;
     if (S.cargando && S.origen === 'ejemplo') return html + esqueleto(6);
@@ -5025,6 +5383,7 @@
       ${(() => { const n = pendientes().length; return n ? `<div class="row" style="display:block"><div class="rt">⚠️ ${n} cambio${n > 1 ? 's' : ''} tuyo${n > 1 ? 's' : ''} aún no ha${n > 1 ? 'n' : ''} llegado a la hoja<small>El resto de la banda no los ve todavía. La app los reenvía sola, pero puedes hacerlo ya.</small></div><button class="btn" style="margin-top:10px" data-act="reenviar">Reenviar ahora</button></div>` : ''; })()}
       <div class="row"><div class="rt">Origen<small>${esc(origen)}${S.actualizado ? ' · ' + esc(new Date(S.actualizado).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small></div></div>
       <button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar canciones y ensayos'}</button>
+      <button class="btn sec" data-sec="diagnostico" style="margin-top:8px">🔎 Comprobar si me llega todo</button>
       <p class="hint">Las canciones, los enlaces y las fechas los gestiona Samuel desde la hoja de Google de la banda. Los cambios llegan solos al abrir la app.</p>`;
   }
 
@@ -5159,7 +5518,12 @@
     arena: { n: 'Arena', c: ['#fbf7f0', '#f4ecdf', '#e9dcc6', '#e3d5bd'], o: ['#17130d', '#221c14', '#322a1e', '#433829'] },
     lavanda: { n: 'Lavanda', c: ['#f7f4ff', '#eee8ff', '#ddd3fb', '#d6cdf3'], o: ['#120f22', '#1b1733', '#29234a', '#372f5e'] },
     melocoton: { n: 'Melocotón', c: ['#fff6f2', '#ffeae1', '#fbd8c9', '#f4d0c0'], o: ['#1c110e', '#291914', '#3a251d', '#4d3127'] },
-    grafito: { n: 'Grafito', c: ['#f5f6f8', '#eceef2', '#dde1e8', '#d6dae3'], o: ['#0f1114', '#181b20', '#23272e', '#30353e'] }
+    grafito: { n: 'Grafito', c: ['#f5f6f8', '#eceef2', '#dde1e8', '#d6dae3'], o: ['#0f1114', '#181b20', '#23272e', '#30353e'] },
+    bosque: { n: 'Bosque', c: ['#f3f8f1', '#e6f0e2', '#d2e4cb', '#c6dbbd'], o: ['#0b140d', '#132116', '#1d3121', '#29422d'] },
+    rubi: { n: 'Rubí', c: ['#fff4f5', '#ffe6e9', '#fbd0d6', '#f3c4cb'], o: ['#1a0b0e', '#281216', '#3a1b21', '#4d252c'] },
+    oceano: { n: 'Océano', c: ['#f0fafb', '#e0f3f5', '#c8e8ec', '#bde0e5'], o: ['#071518', '#0e2125', '#163237', '#20434a'] },
+    sol: { n: 'Sol', c: ['#fffbeb', '#fff3cc', '#ffe8a3', '#f5df9a'], o: ['#17140a', '#231e10', '#332b17', '#453a20'] },
+    carbon: { n: 'Carbón', c: ['#fafafa', '#f0f0f0', '#e4e4e4', '#dadada'], o: ['#000000', '#0c0c0c', '#181818', '#262626'] }
   };
   const LETRAS = {
     resakon: { n: 'Resakon', d: '"sans-serif-condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", system-ui, sans-serif', b: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
@@ -5170,9 +5534,10 @@
     mano: { n: 'A mano', d: '"Marker Felt", "Chalkboard SE", casual, "Comic Neue", "Comic Sans MS", cursive', b: '"Chalkboard SE", casual, "Comic Neue", system-ui, sans-serif' },
     elegante: { n: 'Elegante', d: '"Snell Roundhand", cursive, "Dancing Script", "Brush Script MT"', b: '"Avenir Next", "Avenir", "Segoe UI", Roboto, sans-serif' },
     pixel: { n: 'Píxel', d: '"serif-monospace", "Courier New", "Lucida Console", monospace', b: '"Droid Sans Mono", "SF Mono", "Roboto Mono", "Courier New", monospace' },
+    redonda: { n: 'Redonda', d: '"SF Pro Rounded", ui-rounded, "Arial Rounded MT Bold", "Varela Round", "Nunito", system-ui, sans-serif', b: 'ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif' },
     tecno: { n: 'Tecno', d: '"sans-serif-smallcaps", "Copperplate", "Avenir Next Condensed", "Eurostile", "Bahnschrift", sans-serif', b: '"Avenir Next", "Bahnschrift", Roboto, sans-serif' }
   };
-  const PATRONES = { ninguno: 'Liso', escenario: 'Escenario', pentagrama: 'Pentagrama', puntos: 'Puntos', ondas: 'Ondas', rayas: 'Rayas', vinilo: 'Vinilo', aurora: 'Aurora', cuadros: 'Cuadros', estrellas: 'Estrellas', trama: 'Trama cómic', papel: 'Papel', sakura: 'Sakura', rejilla: 'Rejilla 80s', grunge: 'Grunge', bloques: 'Bloques', pergamino: 'Pergamino', confeti: 'Confeti' };
+  const PATRONES = { ninguno: 'Liso', escenario: 'Escenario', pentagrama: 'Pentagrama', puntos: 'Puntos', ondas: 'Ondas', rayas: 'Rayas', vinilo: 'Vinilo', aurora: 'Aurora', cuadros: 'Cuadros', estrellas: 'Estrellas', trama: 'Trama cómic', papel: 'Papel', sakura: 'Sakura', rejilla: 'Rejilla 80s', grunge: 'Grunge', bloques: 'Bloques', pergamino: 'Pergamino', confeti: 'Confeti', notas: 'Notas', ecualizador: 'Ecualizador', hexagonos: 'Hexágonos', galaxia: 'Galaxia' };
   // Estilos completos: cambian letra, fondo, iconos, color y la forma de las tarjetas a la vez
   const ESTILOS = {
     normal: { n: 'Resakon', e: '⚡', letra: 'resakon', patron: 'ninguno', iconos: 'degradado', color: 'resakon' },
@@ -5185,9 +5550,19 @@
     metal: { n: 'Metal', e: '💀', letra: 'elegante', patron: 'grunge', iconos: 'contorno', color: 'grafito', tema: 'noche' },
     pixel: { n: 'Píxel', e: '🧱', letra: 'pixel', patron: 'bloques', iconos: 'plano', color: 'grafito', tema: 'noche' },
     aventura: { n: 'Aventura', e: '🗡️', letra: 'clasica', patron: 'pergamino', iconos: 'plano', color: 'arena', tema: 'claro' },
-    juego: { n: 'Juego', e: '🎮', letra: 'rock', patron: 'confeti', iconos: 'degradado', color: 'cielo', tema: 'claro' }
+    juego: { n: 'Juego', e: '🎮', letra: 'rock', patron: 'confeti', iconos: 'degradado', color: 'cielo', tema: 'claro' },
+    jazz: { n: 'Jazz', e: '🎷', letra: 'elegante', patron: 'vinilo', iconos: 'contorno', color: 'arena', tema: 'noche' },
+    reggae: { n: 'Reggae', e: '🌴', letra: 'redonda', patron: 'ondas', iconos: 'arcoiris', color: 'bosque', tema: 'claro' },
+    gotico: { n: 'Gótico', e: '🦇', letra: 'elegante', patron: 'estrellas', iconos: 'sello', color: 'carbon', tema: 'noche' },
+    playa: { n: 'Playa', e: '🏖️', letra: 'redonda', patron: 'ondas', iconos: 'pastel', color: 'oceano', tema: 'claro' },
+    espacio: { n: 'Espacio', e: '🚀', letra: 'tecno', patron: 'galaxia', iconos: 'cristal', color: 'resakon', tema: 'noche' },
+    minimal: { n: 'Minimal', e: '◻️', letra: 'resakon', patron: 'ninguno', iconos: 'contorno', color: 'grafito', tema: 'claro' },
+    terminal: { n: 'Terminal', e: '💻', letra: 'pixel', patron: 'ninguno', iconos: 'plano', color: 'carbon', tema: 'noche' },
+    orquesta: { n: 'Orquesta', e: '🎻', letra: 'clasica', patron: 'notas', iconos: 'insignia', color: 'arena', tema: 'claro' },
+    festival: { n: 'Festival', e: '🎪', letra: 'rock', patron: 'ecualizador', iconos: 'relieve', color: 'sol', tema: 'claro' },
+    hielo: { n: 'Hielo', e: '❄️', letra: 'fina', patron: 'hexagonos', iconos: 'metalico', color: 'cielo', tema: 'claro' }
   };
-  const ESTILOS_ICO = { degradado: 'Degradado', plano: 'Plano', contorno: 'Contorno', neon: 'Neón', pegatina: 'Pegatina', emoji: 'Emoji', duotono: 'Duotono', boceto: 'Boceto', grueso: 'Grueso', cristal: 'Cristal', pixel: 'Píxel', insignia: 'Insignia' };
+  const ESTILOS_ICO = { degradado: 'Degradado', plano: 'Plano', contorno: 'Contorno', neon: 'Neón', pegatina: 'Pegatina', emoji: 'Emoji', duotono: 'Duotono', boceto: 'Boceto', grueso: 'Grueso', cristal: 'Cristal', pixel: 'Píxel', insignia: 'Insignia', arcoiris: 'Arcoíris', relieve: 'Relieve', pastel: 'Pastel', sello: 'Sello', metalico: 'Metálico' };
   function eventoTemporada() {
     const h = new Date(), m = h.getMonth() + 1, d = h.getDate();
     const hoy = isoDay(h);
@@ -5345,6 +5720,75 @@
     renderPanel();
   }
 
+  /* ---------- Comprobar si a este móvil le llega todo ---------- */
+  function seccionDiagnostico() {
+    const hoy = isoDay(new Date()), ev = S.data.eventos || [];
+    const futuros = ev.filter(e => e.fecha >= hoy);
+    const deApp = ev.filter(e => String(e.rid || '').startsWith('e:'));
+    const ign = S.data.ignorados || [];
+    const rotas = S.firmasRotas || [], rotasHoja = esAdmin() ? firmasRotasHoja() : [];
+    const pend = pendientes();
+    const hace = S.actualizado ? Math.round((Date.now() - S.actualizado) / 60000) : null;
+    const nombresP = { canciones: 'Canciones', eventos: 'Ensayos', respuestas: 'Respuestas', recursos: 'Recursos', avisos: 'Tablón', caja: 'Caja', galeria: 'Fotos', ficha: 'Ficha', propuestas: 'Propuestas', rider: 'Rider', salas: 'Salas' };
+    const linea = (ok, t, d) => `<div class="dg ${ok === true ? 'ok' : ok === false ? 'mal' : 'aviso'}"><span>${ok === true ? '✅' : ok === false ? '❌' : '⚠️'}</span><div><b>${t}</b>${d ? `<small>${d}</small>` : ''}</div></div>`;
+    const lineas = [
+      linea(S.origen === 'sheets', S.origen === 'sheets' ? 'Conectado a la hoja de la banda' : S.origen === 'cache' ? 'Usando la copia guardada (sin conexión con la hoja)' : 'Usando datos de ejemplo', S.ultimoError ? esc(S.ultimoError) : ''),
+      linea(hace != null && hace < 30 ? true : null, `Última actualización: ${S.actualizado ? new Date(S.actualizado).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'nunca'}`, hace != null && hace >= 30 ? 'Tira hacia abajo o pulsa «Actualizar ahora».' : ''),
+      ...(S.pestanas ? [linea(['canciones', 'eventos', 'respuestas'].every(k => S.pestanas.includes(k)), 'Pestañas de la hoja', Object.keys(nombresP).map(k => `${S.pestanas.includes(k) ? '✓' : '✗'} ${nombresP[k]}`).join(' · '))] : []),
+      linea(futuros.length > 0 ? true : null, `Calendario: ${futuros.length} ensayo${futuros.length === 1 ? '' : 's'} o concierto${futuros.length === 1 ? '' : 's'} por venir`, futuros.slice(0, 4).map(e => `${cap1(fmt(toDate(e.fecha), { weekday: 'short', day: 'numeric', month: 'short' }))} ${e.inicio || ''} · ${esc(e.tipoLabel)}`).join('<br>') || 'No hay ninguno con fecha futura.'),
+      linea(true, `${deApp.length} creado${deApp.length === 1 ? '' : 's'} desde la app por ${esc(ADMIN())}`, ''),
+      ...(ign.length ? [linea(false, `${ign.length} fila${ign.length > 1 ? 's' : ''} de la pestaña Ensayos sin fecha que se entienda`, ign.slice(0, 5).map(x => `Fila ${x.fila}: «${esc(x.fecha || 'vacía')}»${x.tipo ? ' · ' + esc(x.tipo) : ''}`).join('<br>') + '<br>Escribe la fecha como 16/12/2026.')] : []),
+      linea(!rotas.length, rotas.length ? `${rotas.length} cambio${rotas.length > 1 ? 's' : ''} de ${esc(ADMIN())} que este móvil no puede comprobar` : `Los cambios firmados de ${esc(ADMIN())} se leen bien`, rotas.length ? rotas.slice(0, 4).map(r => esc(describir(r))).join('<br>') : ''),
+      ...(esAdmin() ? [linea(!rotasHoja.length, rotasHoja.length ? `En los móviles de los demás fallan ${rotasHoja.length} cambio${rotasHoja.length > 1 ? 's' : ''} tuyo${rotasHoja.length > 1 ? 's' : ''}` : 'Los demás móviles ven todos tus cambios firmados', rotasHoja.length ? 'Más abajo puedes volver a firmarlos en orden con tu contraseña maestra.' : '')] : []),
+      linea(!pend.length, pend.length ? `${pend.length} cosa${pend.length > 1 ? 's' : ''} tuya${pend.length > 1 ? 's' : ''} sin llegar a la hoja` : 'Todo lo que has enviado ha llegado a la hoja', pend.length ? 'Se reenvían solas al actualizar con conexión.' : ''),
+      ...(isNative && S.miBuild ? [linea(true, `Versión de la app: ${esc(String(S.miBuild))}`, '')] : [])
+    ];
+    return `<h1 class="h-title" style="margin:6px 0 4px">Comprobar mi app</h1>
+      <p class="hint" style="margin-top:0">Si algo no te llega (fechas, cambios…), mira aquí qué pasa. Puedes copiar el informe y mandárselo a ${esc(ADMIN())}.</p>
+      <div class="dgs">${lineas.join('')}</div>
+      <div class="btns2" style="margin-top:12px"><button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar ahora'}</button><button class="btn sec" data-act="diag-copiar">📋 Copiar informe</button></div>
+      ${esAdmin() && rotasHoja.length ? `<div class="section-label" style="margin-top:16px"><span>Reparar mis firmas</span></div>
+        <p class="hint" style="margin-top:0">Marca solo lo que hiciste tú. Si alguno no lo reconoces, déjalo sin marcar: podría ser alguien intentando colarse con tu nombre. Lo que está en este móvil sale ya marcado.</p>
+        <div class="checks" id="rep-lista">${rotasHoja.map(r => { const mio = (S.localesHist || []).some(l => firmaResp(l) === firmaResp(r)); return `<label class="chk"><input type="checkbox" value="${esc(claveFila(r))}" ${mio ? 'checked' : ''}><span>${esc(new Date(r.t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(describir(r))}</span></label>`; }).join('')}</div>
+        <button class="btn" data-act="reparar-firmas" style="margin-top:8px">🛠️ Volver a firmar los marcados</button>` : ''}`;
+  }
+  // Lo que ven los demás móviles: solo lo que ya está en la hoja
+  function firmasRotasHoja() {
+    if (S.origen !== 'sheets') return [];
+    try { return procesarSeguridad([...(S.filasHist || [])].sort((a, b) => a.t - b.t)).aparcadas.filter(r => !(S.reparadas || new Set()).has(claveFila(r))); } catch { return []; }
+  }
+  // Vuelve a firmar, en orden, los cambios de Samuel que los demás móviles no pueden comprobar
+  async function repararFirmas() {
+    const marcadas = new Set([...document.querySelectorAll('#rep-lista input:checked')].map(i => i.value));
+    const rotas = firmasRotasHoja().filter(r => marcadas.has(claveFila(r))).sort((a, b) => a.t - b.t);
+    if (!rotas.length) return toast('Marca al menos uno');
+    if (S.guardando) return;
+    if (!confirm(`Se van a volver a enviar ${rotas.length} cambio${rotas.length > 1 ? 's' : ''} firmados de nuevo, en el mismo orden. ¿Seguimos?`)) return;
+    try {
+      S.guardando = true;
+      let hechos = 0;
+      // Se firma a partir de lo que ya está en la hoja (lo que ven los demás)
+      const filasHoja = [...(S.filasHist || [])].sort((a, b) => a.t - b.t);
+      let estado = { ...procesarSeguridad(filasHoja).claves[ADMIN()] };
+      for (const r of rotas) {
+        const d = leerJSON(r.detalle) || {};
+        const f = await firmaMaestra(estado);
+        estado = { ...estado, n: estado.n + 1, v: f.av };
+        setSesion(ADMIN(), f.av, true);
+        const { a, av, rep, ...resto } = d;
+        await enviarRespuesta({ tipo: r.tipo, ensayo: r.ensayo, respuesta: r.respuesta, detalle: JSON.stringify({ ...resto, rep: claveFila(r), ...f }) });
+        hechos++;
+      }
+      procesarRespuestas();
+      toast(`🛠️ ${hechos} cambio${hechos > 1 ? 's' : ''} reparado${hechos > 1 ? 's' : ''}. En unos minutos les llegará a todos.`);
+    } catch (e) { if (e && e.message !== 'cancelado') toast('No se pudo terminar: ' + (e.message || e)); }
+    S.guardando = false; renderPanel(true); render();
+  }
+  function textoDiagnostico() {
+    const p = document.querySelector('.dgs'); if (!p) return '';
+    return `Comprobación de la app de Resakon · ${S.perfil.nombre || '¿?'} · ${new Date().toLocaleString('es-ES')}\n` + [...p.querySelectorAll('.dg')].map(x => x.innerText.replace(/\n+/g, ' — ')).join('\n');
+  }
+
   function pantallaError(e) {
     return `<div class="error-app">${window.ARTE ? ARTE.escena('afinador') || '' : ''}<h2>Vaya, algo se ha desafinado</h2>
       <p>Esta pantalla no se ha podido mostrar. Prueba a actualizar; si sigue igual, avisa a Samuel con este mensaje:</p>
@@ -5467,7 +5911,7 @@
     if (S.detalle) S.pila.push(S.detalle);
     S.detalle = (id && typeof id === 'object') ? { tipo, ...id } : { tipo, id };
     if (tipo === 'cancion') S.instDetalle = null;
-    if (tipo === 'seccion' && typeof id === 'string') { const u = store.get('usoSec', {}); u[id] = (u[id] || 0) + 1; store.set('usoSec', u); }
+    if (tipo === 'seccion' && typeof id === 'string' && !id.includes(':')) { const u = store.get('usoSec', {}); u[id] = (u[id] || 0) + 1; store.set('usoSec', u); }
     renderPanel();
   }
   function cerrarDetalle() {
@@ -5537,6 +5981,20 @@
     if (d.juego) { abrirDetalle('juego', d.juego); return; }
     if (d.pushchat) { S.perfil.pushChat = d.pushchat; guardarPerfil(); activarPush(false); render(); return; }
     if (d.gcan) { editorCancion(d.gcan); return; }
+    if (d.carp) { editorCarpeta(d.carp); return; }
+    if (d.carpadd) { document.getElementById('modal').classList.remove('open'); anadirACarpeta(d.carpadd); return; }
+    if (d.cpcan) { const [f, i] = d.cpcan.split('|'); editorCancionCarpeta(f, +i); return; }
+    if (d.carpcopiar) { const f = carpeta(d.carpcopiar); if (f) copiar(`${f.emoji} ${f.nombre}\n` + f.canciones.map((c, i) => `${i + 1}. ${c.t}${c.a ? ' - ' + c.a : ''}${c.tono ? ' (' + c.tono + ')' : ''}`).join('\n')); return; }
+    if (d.mas) { accionAnadir(d.mas); return; }
+    if (d.recnueva) { editorRec('nueva'); return; }
+    if (d.recedit) { editorRec(d.recedit); return; }
+    if (d.recdel) { const x = (S.recs || []).find(y => y.id === d.recdel); if (x && confirm(`¿Borrar «${x.titulo}»?`)) { cerrarDetalle(); enviarCol('rec', x.id, 'del', null, 'Recomendación borrada'); } return; }
+    if (d.recvoto) { const yo = S.perfil.nombre; if (!yo || !respuestasOK()) return; const ya = ((S.recVotos || {})[d.recvoto] || []).includes(yo); vibrar(10); enviarCol('recvoto', d.recvoto, ya ? 'del' : 'add', null, ya ? '' : '❤️'); return; }
+    if (d.recfil) { S.recFiltro = d.recfil; renderPanel(true); return; }
+    if (d.record) { S.recOrden = d.record; renderPanel(true); return; }
+    if (d.reccopiar) { const x = (S.recs || []).find(y => y.id === d.reccopiar); if (x) copiar(`⭐ ${x.titulo} (${CLASES_REC[x.clase][1].toLowerCase()}, de ${apodoDe(x.autor)})\n` + x.canciones.map((c, i) => `${i + 1}. ${c.t}${c.a ? ' - ' + c.a : ''}${c.link ? ' ' + c.link : ''}`).join('\n')); return; }
+    if (d.recrep) { recARepertorio(d.recrep); return; }
+    if (d.cvista) { S.cvista = d.cvista; store.set('cvista', S.cvista); render(); return; }
     if (d.gmov) {
       const [id, dir] = d.gmov.split('|'), ids = S.data.canciones.map(c => c.id), i = ids.indexOf(id), j = i + +dir;
       if (i < 0 || j < 0 || j >= ids.length) return;
@@ -5705,6 +6163,8 @@
       case 'idea-mias': S.ideaMias = !S.ideaMias; renderPanel(true); break;
       case 'idea-aparcadas': S.ideaVerAparcadas = !S.ideaVerAparcadas; renderPanel(true); break;
       case 'rsvp-nota': guardarNotaAsis(); break;
+      case 'diag-copiar': copiar(textoDiagnostico()); break;
+      case 'reparar-firmas': repararFirmas(); break;
       case 'reparar': store.set('cache', null); toast('Copia local borrada: descargando de nuevo…'); S.view = 'setlist'; cargar(true); break;
       case 'mes-1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() - 1, 1); S.diaSel = null; render(); break;
       case 'mes+1': S.mes = new Date(S.mes.getFullYear(), S.mes.getMonth() + 1, 1); S.diaSel = null; render(); break;
@@ -5956,6 +6416,7 @@
           .finally(() => { S.guardando = false; render(); });
         break;
       }
+      case 'mas': menuAnadir(); break;
       case 'nuevo': S.confirmarBorrar = false; abrirDetalle('form', { fecha: S.diaSel }); break;
       case 'editar-ev': S.confirmarBorrar = false; if (S.detalle) abrirDetalle('form', { id: S.detalle.id }); break;
       case 'borrar-ev': {
@@ -6061,5 +6522,5 @@
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('online', () => { render(); if (urlsOK()) cargar(false); });
   window.addEventListener('offline', () => render());
-  window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet };
+  window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle };
 })();
