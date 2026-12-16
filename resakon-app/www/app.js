@@ -5021,8 +5021,11 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 64;
+  const APP_V = 65;
   const NOVEDADES = [
+    { v: 65, fecha: '2026-12-16', titulo: 'Lo que dice cada uno', items: [
+      ['🗣️', 'En el resumen del ensayo ahora sale la opinión de cada uno: su carita, lo que le salió bien, lo que quiere repasar y su comentario. También va en el mensaje de WhatsApp.', '']
+    ] },
     { v: 64, fecha: '2026-12-16', titulo: 'Resumen del ensayo', items: [
       ['📝', 'Al acabar cada ensayo te pregunto qué tal fue: una carita, qué salió bien y qué hay que repasar. Tardas 20 segundos.', ''],
       ['🦝', 'Con lo que digáis todos hago un resumen del ensayo (nota media, lo mejor, lo que hay que repasar y vuestros comentarios). Está dentro de cada ensayo: «Resumen de Cerati Jr.».', ''],
@@ -5166,9 +5169,18 @@
     L.push(R.media >= 4.3 ? '¡Qué nivel! Así da gusto vigilar los cables 🔌' : R.media >= 3.5 ? 'Buen ensayo, se nota que vamos sonando 🤘' : R.media >= 2.5 ? 'Ni fu ni fa. El próximo lo petamos 💪' : 'Un ensayo de esos… Tranquilos, hasta los mejores tienen días malos 🫂');
     if (R.bien.length) L.push('', `👍 ${b('Salió bien')}: ${R.bien.slice(0, 6).map(x => x.c.titulo + (x.n > 1 ? ` (${x.n})` : '')).join(', ')}`);
     if (R.repasar.length) L.push('', `🔁 ${b('Hay que repasar')}: ${R.repasar.slice(0, 6).map(x => x.c.titulo + (x.n > 1 ? ` (${x.n})` : '')).join(', ')}`, 'Las pongo arriba en el plan del próximo ensayo 📋');
-    if (R.notas.length) L.push('', `💬 ${b('Comentarios')}`, ...R.notas.slice(0, 5).map(v => `• ${apodoDe(v.nombre)}: ${v.nota_t}`));
-    if (R.faltan.length) L.push('', `⏳ Falta que me lo cuenten: ${R.faltan.map(apodoDe).join(', ')}`);
+    if (paraWhatsApp) {     // en la pantalla esto sale en tarjetas debajo
+      if (R.vs.length) L.push('', `🗣️ ${b('Lo que dice cada uno')}`, ...R.vs.map(v => opinionLinea(v)));
+      if (R.faltan.length) L.push('', `⏳ Falta que me lo cuenten: ${R.faltan.map(apodoDe).join(', ')}`);
+    } else if (R.notas.length || R.vs.length > 1) L.push('', 'Abajo tienes lo que ha dicho cada uno 👇');
     return L.join('\n');
+  }
+  const titulos = (ids) => ids.map(id => (cancion(id) || {}).titulo).filter(Boolean);
+  function opinionLinea(v) {
+    const c = CARAS[v.nota - 1] || CARAS[2], p = [];
+    if (v.bien.length) p.push('bien: ' + titulos(v.bien).join(', '));
+    if (v.repasar.length) p.push('repasar: ' + titulos(v.repasar).join(', '));
+    return `• ${apodoDe(v.nombre)} ${c[1]} ${c[2]}${p.length ? ' · ' + p.join(' · ') : ''}${v.nota_t ? ` · «${v.nota_t}»` : ''}`;
   }
   function tarjetaCeratiValora() {
     const e = ensayoPorValorar();
@@ -5208,7 +5220,15 @@
       <div class="nov-escena v-escena">${ceratiImg('nov-cer')}<div class="nov-bocadillo"><p class="v-texto">${esc(textoResumen(e, R, false))}</p></div></div>
       ${R.vs.length ? `<div class="v-stats"><div><b>${cara ? cara[1] : ''} ${R.media.toFixed(1).replace('.', ',')}</b><small>nota media</small></div><div><b>${R.vs.length}</b><small>opiniones</small></div><div><b>${R.repasar.length}</b><small>a repasar</small></div></div>
         <div class="section-label"><span>🔁 A repasar</span><small>Van primero en el próximo plan</small></div>${lista(R.repasar, 'rep')}
-        <div class="section-label"><span>👍 Salió bien</span></div>${lista(R.bien, 'bien')}` : ''}
+        <div class="section-label"><span>👍 Salió bien</span></div>${lista(R.bien, 'bien')}
+        <div class="section-label"><span>🗣️ Lo que dice cada uno</span><small>${R.vs.length} de ${R.vs.length + R.faltan.length}</small></div>
+        <div class="v-ops">${R.vs.slice().sort((a, b) => (a.nombre === yo ? -1 : b.nombre === yo ? 1 : b.nota - a.nota)).map(v => { const c = CARAS[v.nota - 1] || CARAS[2]; return `<div class="v-op">
+          <div class="v-op-h">${avatar(v.nombre, 34)}<b>${esc(apodoDe(v.nombre))}${v.nombre === yo ? ' <small>(tú)</small>' : ''}</b><span class="v-op-c" title="${c[2]}">${c[1]}<small>${c[2]}</small></span></div>
+          ${v.bien.length ? `<p><span>👍</span>${titulos(v.bien).map(esc).join(', ')}</p>` : ''}
+          ${v.repasar.length ? `<p><span>🔁</span>${titulos(v.repasar).map(esc).join(', ')}</p>` : ''}
+          ${v.nota_t ? `<p class="v-op-t"><span>💬</span>${esc(v.nota_t)}</p>` : ''}
+          ${!v.bien.length && !v.repasar.length && !v.nota_t ? '<p class="hint" style="margin:4px 0 0">Solo puso la carita.</p>' : ''}</div>`; }).join('')}</div>
+        ${R.faltan.length ? `<p class="hint">⏳ Falta que lo cuenten: ${R.faltan.map(n => esc(apodoDe(n))).join(', ')}</p>` : ''}` : ''}
       <div class="btns2" style="margin-top:12px">${R.vs.length ? `<button class="btn wa" data-cerati="resumen" data-evc="${esc(e.id)}">📣 Mandar al grupo</button>` : ''}
         ${respuestasOK() && yo && fui ? `<button class="btn sec" data-sec="valorar:${esc(e.id)}">${mio ? '✏️ Cambiar mi opinión' : '🦝 Dar mi opinión'}</button>` : ''}</div>
       ${R.repasar.length ? '<button class="row prep-link" data-sec="hoy" style="margin-top:10px"><div class="rt">📋 Ver el plan del próximo ensayo<small>Ya tiene en cuenta lo que hay que repasar</small></div><span>›</span></button>' : ''}`;
