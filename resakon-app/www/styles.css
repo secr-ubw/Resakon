@@ -2042,3 +2042,11 @@ body.con-chat-fab .main { padding-bottom: calc(var(--tabs-h) + var(--safe-bottom
 .v-res .row { width: 100%; text-align: left; }
 .v-n { color: var(--accent); letter-spacing: 2px; font-size: 12px; }
 .v-res.rep .v-n { color: var(--gig); }
+.v-ops { display: grid; gap: 8px; }
+.v-op { padding: 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.v-op-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.v-op-h b small { color: var(--muted); font-weight: 600; }
+.v-op-c { display: grid; justify-items: center; font-size: 24px; line-height: 1; }
+.v-op-c small { font-size: 10px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+.v-op p { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px; margin: 8px 0 0; font-size: 14px; line-height: 1.4; }
+.v-op-t { font-style: italic; }

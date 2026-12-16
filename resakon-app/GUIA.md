@@ -498,7 +498,7 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 ### 📝 Cerati Jr. resume el ensayo
 - Al acabar un ensayo (o concierto), Cerati pregunta **«¿Qué tal fue?»**: en Canciones sale su tarjeta con 5 caritas y, en la APK, un aviso 20 minutos después de terminar. Se puede responder hasta 3 días después; «Ahora no» la quita.
 - Cada uno pone una carita (😖 a 🤩), toca las canciones que **salieron bien** y las que **hay que repasar**, y si quiere añade un comentario. Se puede cambiar después.
-- Con lo de todos, Cerati hace el **resumen**: nota media, lo mejor, lo que hay que repasar (con cuántos lo dicen), los comentarios y quién falta por contarlo. Está en el propio ensayo: **«Resumen de Cerati Jr.»**.
+- Con lo de todos, Cerati hace el **resumen**: nota media, lo mejor, lo que hay que repasar (con cuántos lo dicen) y **lo que dice cada uno** (su carita, sus canciones y su comentario), además de quién falta por contarlo. Está en el propio ensayo: **«Resumen de Cerati Jr.»**.
 - **📣 Mandar al grupo** abre WhatsApp con el resumen escrito.
 - Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
