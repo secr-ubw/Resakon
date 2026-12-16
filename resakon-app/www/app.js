@@ -2589,7 +2589,7 @@
       ['aprender', 'Aprender', 'Escuela, acordes y juegos', ['escuela', 'acordes', 'juegos']],
       ['herr', 'Herramientas', 'Metrónomo, afinador, transportador y grabadora', ['metronomo', 'afinador', 'transporte', 'grabadora']],
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
-      ['bolos', 'Conciertos y difusión', 'Salas, ficha pública, redes y contactos', ['salas', 'ficha', 'redes', 'contactos']],
+      ['bolos', 'Conciertos', 'Salas, ficha pública, redes y contactos', ['salas', 'ficha', 'redes', 'contactos']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
       ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
     ];
@@ -2613,28 +2613,51 @@
     // Accesos rápidos: los 4 que más usas
     const uso = store.get('usoSec', {});
     const rapidos = Object.keys(A).sort((a, b) => (uso[b] || 0) - (uso[a] || 0) || ['progreso', 'afinador', 'caja', 'equipo'].indexOf(b) - ['progreso', 'afinador', 'caja', 'equipo'].indexOf(a)).slice(0, 4);
-    const abiertos = store.get('gruposBanda', []);
-    const verTodo = S.pendTodo || ahora.length <= 4;
+    S._banda = { A, GRUPOS, ahora };
+    const verTodo = S.pendTodo || ahora.length <= 2;
+    const EMO = { musica: '🎸', aprender: '🎓', herr: '🛠️', comun: '💬', bolos: '🎤', dinero: '💰', tu: '🏅' };
+    const todos = GRUPOS.flatMap(([g, , , ids]) => ids.filter(id => A[id]).map(id => [id, g]));
     return `<header class="top"><h1 class="h-title">Banda</h1></header>
+      <div class="bus-sec"><input class="inp" id="buscar-sec" type="search" inputmode="search" autocomplete="off" placeholder="🔎 Buscar: afinador, caja, ideas…" aria-label="Buscar un apartado"></div>
+      <div id="bus-res" class="bus-res" hidden>${todos.map(([id, g]) => `<button class="g-item" data-sec="${id}" data-busca="${esc(norm(A[id][0] + ' ' + A[id][1] + ' ' + GRUPOS.find(x => x[0] === g)[1] + ' ' + (BUSCA_EXTRA[id] || '')))}">${ico(id)}<span class="g-it"><b>${esc(A[id][0])}</b><small>${esc(A[id][1])}</small></span><span class="g-chev2">›</span></button>`).join('')}<p class="empty-state" id="bus-vacio" hidden>Nada con ese nombre.</p></div>
+      <div id="banda-normal">
       ${ahora.length ? `<div class="section-label"><span>Pendiente para ti</span><small>${ahora.length}</small></div>
-        <div class="pend">${(verTodo ? ahora : ahora.slice(0, 3)).map(([id, e, t, sub, urg]) => `<button class="pend-it ${urg ? 'urg' : ''}" data-sec="${id}"><span class="pend-e">${e}</span><span class="pend-t"><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="g-chev2">›</span></button>`).join('')}
-        ${verTodo ? '' : `<button class="lnk pend-mas" data-act="pend-todo">Ver ${ahora.length - 3} más</button>`}</div>`
+        <div class="pend">${(verTodo ? ahora : ahora.slice(0, 2)).map(([id, e, t, sub, urg]) => `<button class="pend-it ${urg ? 'urg' : ''}" data-sec="${id}"><span class="pend-e">${e}</span><span class="pend-t"><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="g-chev2">›</span></button>`).join('')}
+        ${verTodo ? '' : `<button class="lnk pend-mas" data-act="pend-todo">Ver ${ahora.length - 2} más</button>`}</div>`
         : `<div class="pend-ok">✅ Nada pendiente. ¡A tocar!</div>`}
       ${tarjetaSemana()}
-      ${S.avisos.length ? `<div class="section-label"><span>Tablón</span>${S.avisos.length > 1 ? `<small><button class="lnk" data-sec="avisos">Ver los ${S.avisos.length}</button></small>` : ''}</div>${S.avisos.slice(0, 1).map(tarjetaAviso).join('')}` : ''}
+      ${S.avisos.length ? `<button class="tablon-mini" data-sec="avisos"><span>📌</span><span class="tm-t">${esc(S.avisos[0].texto)}</span>${S.avisos.length > 1 ? `<small>+${S.avisos.length - 1}</small>` : ''}</button>` : ''}
       <div class="section-label"><span>Lo que más usas</span></div>
       <div class="rapidos">${rapidos.map(id => `<button class="rapido" data-sec="${id}" aria-label="${esc(A[id][0])}">${ico(id)}<b>${esc(A[id][0])}</b></button>`).join('')}</div>
-      <div class="section-label"><span>Todo</span></div>
-      <div class="grupos">${GRUPOS.map(([g, titulo, sub, ids]) => { const vis = ids.filter(id => A[id]); if (!vis.length) return '';
-        return `<details class="grupo" data-grupo="${g}" ${abiertos.includes(g) ? 'open' : ''}>
-          <summary><span class="g-ico g-${g}">${ico(vis[0])}</span><span class="g-t"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span>${pendDe(vis) ? `<span class="g-n pend-n" title="Cosas pendientes">${pendDe(vis)}</span>` : ''}<span class="g-chev">›</span></summary>
-          <div class="g-lista">${vis.map(id => `<button class="g-item" data-sec="${id}" aria-label="${esc(A[id][0] + ': ' + A[id][1])}">${ico(id)}<span class="g-it"><b>${esc(A[id][0])}</b><small>${esc(A[id][1])}</small></span><span class="g-chev2">›</span></button>`).join('')}</div>
-        </details>`; }).join('')}</div>`;
+      <div class="section-label"><span>Apartados</span></div>
+      <div class="gtiles">${GRUPOS.map(([g, titulo, , ids]) => { const vis = ids.filter(id => A[id]); if (!vis.length) return ''; const n = pendDe(vis);
+        return `<button class="gtile g-${g}" data-sec="grupo:${g}"><span class="gt-e">${EMO[g] || '📁'}</span><b>${esc(titulo)}</b><small>${esc(vis.slice(0, 3).map(id => A[id][0]).join(' · '))}${vis.length > 3 ? '…' : ''}</small>${n ? `<i class="g-n pend-n">${n}</i>` : ''}</button>`; }).join('')}</div>
+      </div>`;
   }
+  // Palabras extra para encontrar cada apartado con el buscador
+  const BUSCA_EXTRA = { afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
+  function seccionGrupo(g) {
+    if (!S._banda) vistaBanda();
+    const { A, GRUPOS, ahora } = S._banda;
+    const gr = GRUPOS.find(x => x[0] === g); if (!gr) return '<p class="empty-state">Este apartado ya no existe.</p>';
+    const [, titulo, sub, ids] = gr;
+    const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
+    const pend = new Set(ahora.map(x => x[0]));
+    return `<h1 class="h-title" style="margin:6px 0 2px">${esc(titulo)}</h1><p class="hint" style="margin:0 0 12px">${esc(sub)}</p>
+      <div class="grupo grupo-solo" data-grupo="${g}"><div class="g-lista">${ids.filter(id => A[id]).map(id => `<button class="g-item" data-sec="${id}" aria-label="${esc(A[id][0] + ': ' + A[id][1])}">${ico(id)}<span class="g-it"><b>${esc(A[id][0])}</b><small>${esc(A[id][1])}</small></span>${pend.has(id) ? '<i class="g-n pend-n">!</i>' : ''}<span class="g-chev2">›</span></button>`).join('')}</div></div>`;
+  }
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'buscar-sec') return;
+    const q = norm(e.target.value).trim(), res = document.getElementById('bus-res'), nor = document.getElementById('banda-normal');
+    if (!res || !nor) return;
+    res.hidden = !q; nor.hidden = !!q;
+    let n = 0; res.querySelectorAll('.g-item').forEach(b => { const ok = q && b.dataset.busca.split(' ').some(w => w.startsWith(q)) || (q.length > 2 && b.dataset.busca.includes(q)); b.hidden = !ok; if (ok) n++; });
+    const v = document.getElementById('bus-vacio'); if (v) v.hidden = n > 0;
+  });
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -5314,37 +5337,36 @@
 
   const miembroInner = (mb) => `${S.fotos && S.fotos[mb.nombre] ? `<div style="display:flex;justify-content:center;margin-bottom:6px">${avatar(mb.nombre, 44)}</div>` : ''}<b>${esc(mb.apodo || mb.nombre)}</b>${mb.apodo ? `<small>${esc(mb.nombre)}</small>` : ''}<small class="rol">${esc(mb.rol || INSTR_BY_ID[mb.inst]?.label || '')}</small>`;
 
-  function vistaPerfil() {
+  /* ---------- Pestaña «Yo»: resumen arriba y los ajustes en subpantallas ---------- */
+  function partesYo() {
     const miembros = (CFG.miembros || []).map(mb => `
       <button class="member ${S.perfil.nombre === mb.nombre ? 'on' : ''}" data-member="${esc(mb.nombre)}">
         ${miembroInner(mb)}
       </button>`).join('');
     const origen = { sheets: 'Google Sheets', cache: 'Copia guardada (sin conexión)', ejemplo: 'Datos de ejemplo' }[S.origen];
-    return `
-      <header class="top"><h1 class="h-title">${S.perfil.nombre ? 'Hola, ' + esc(apodoDe(S.perfil.nombre)) : 'Tu perfil'}</h1></header>
-      ${avisoCuota()}
-      ${(() => { const yo = S.perfil.nombre; const mio = (S.prestamos || []).filter(p => p.estado !== 'devuelto' && p.a === yo); return yo && mio.length ? `<button class="aviso aviso-cuota" data-sec="prestamos">🔁 Tienes cosas de otros: ${mio.map(p => esc(p.que) + ' (' + esc(apodoDe(p.de)) + ')').join(', ')}. No te olvides de devolverlas.</button>` : ''; })()}
-      <div class="section-label"><span>¿Quién eres?</span></div>
-      <div class="members">${miembros}</div>
-      ${bloqueFotoPerfil()}
+    return {
+      perfil: `      ${bloqueFotoPerfil()}
       ${bloqueCumple()}
       <div class="section-label"><span>Tu instrumento</span></div>
       <div class="seg">${INSTR.map(i => `<button class="${S.perfil.inst === i.id ? 'on' : ''}" data-inst="${i.id}">${i.label}</button>`).join('')}</div>
       <p class="hint">En cada canción verás primero los tutoriales y pistas de tu instrumento.</p>
-      <div class="section-label"><span>Avisos</span></div>
-      <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
-        <button class="switch ${S.perfil.avisos ? 'on' : ''}" data-act="avisos" aria-label="Recordatorios"></button></div>
-      ${isNative ? '' : '<p class="hint">Los recordatorios solo funcionan en la app instalada (APK).</p>'}
-      ${bloquePush()}
-      <div class="section-label"><span>Apariencia</span></div>
-      <div class="seg">
-        ${[['claro', 'Modo claro'], ['noche', 'Modo noche'], ['auto', 'Automático']].map(([k, l]) => `<button class="${S.tema === k ? 'on' : ''}" data-tema="${k}">${l}</button>`).join('')}
-      </div>
-      <p class="hint">«Automático» sigue el modo claro u oscuro de tu móvil.</p>
       ${S.perfil.nombre ? `<div class="section-label"><span>Tu color en la banda</span></div>
       <div class="colores-m">${COLORES_MIEMBRO.map(c => { const d = (S.dueñoColor || {})[c.toLowerCase()], otro = d && d !== S.perfil.nombre;
         return `<button class="cm ${colorMiembro(S.perfil.nombre).toLowerCase() === c.toLowerCase() ? 'on' : ''} ${otro ? 'cogido' : ''}" style="background:${c}" ${otro ? `disabled title="Es el color de ${esc(apodoDe(d))}"` : `data-colorm="${c}"`} aria-label="${otro ? 'Color de ' + esc(apodoDe(d)) : 'Color ' + c}">${otro ? `<span>${esc(apodoDe(d).slice(0, 1).toUpperCase())}</span>` : ''}</button>`; }).join('')}</div>
       <p class="hint">Cada uno tiene un color distinto: los que llevan una letra ya son de otro. Sale en tu avatar, en el chat, en el historial y en las estadísticas.</p>` : ''}
+      <div class="section-label"><span>¿No eres tú? Cambia de persona</span></div>
+      <div class="members">${miembros}</div>
+`,
+      avisos: `      <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
+        <button class="switch ${S.perfil.avisos ? 'on' : ''}" data-act="avisos" aria-label="Recordatorios"></button></div>
+      ${isNative ? '' : '<p class="hint">Los recordatorios solo funcionan en la app instalada (APK).</p>'}
+      ${bloquePush()}
+`,
+      apariencia: `<div class="section-label"><span>Modo</span></div>
+      <div class="seg">
+        ${[['claro', 'Modo claro'], ['noche', 'Modo noche'], ['auto', 'Automático']].map(([k, l]) => `<button class="${S.tema === k ? 'on' : ''}" data-tema="${k}">${l}</button>`).join('')}
+      </div>
+      <p class="hint">«Automático» sigue el modo claro u oscuro de tu móvil.</p>
       <div class="section-label"><span>Estilo completo</span></div>
       <div class="estilos">${Object.entries(ESTILOS).map(([k, e]) => `<button class="estilo-op ${(S.estilo || 'normal') === k ? 'on' : ''}" data-estilo="${k}"><span class="es-m es-${k}">${e.e}</span><small>${esc(e.n)}</small></button>`).join('')}</div>
       <p class="hint">Cambia todo de golpe: letra, fondo, iconos, colores y la forma de las tarjetas. Luego puedes retocar cada cosa por separado aquí debajo.</p>
@@ -5374,17 +5396,46 @@
       : `<button class="btn sec" data-act="fondo">Elegir una foto de la galería</button>
          <p class="hint">Por ejemplo, una foto de la banda o del local. Solo se guarda en tu móvil.</p>`}
 
-      ${puedeEditar() ? `<div class="section-label"><span>Calendario</span></div>
+`,
+      seguridad: `      ${puedeEditar() ? `<div class="section-label"><span>Calendario</span></div>
         <div class="row"><div class="rt">✏️ Puedes editar el calendario<small>En Calendario: «+ Nuevo» para añadir, y dentro de cada ensayo «Editar» o «Borrar». Se firma con tu contraseña maestra; nadie más puede.</small></div></div>` : ''}
       ${(() => { const c = (S.claves || {})[S.perfil.nombre]; return c && c.v ? `<div class="section-label"><span>Seguridad</span></div>
       <div class="row"><div class="rt">🔒 Tu perfil tiene contraseña<small>Te la pide al entrar desde otro móvil o si la cambias en otro sitio</small></div><button class="btn sec" style="width:auto;padding:8px 12px" data-act="cambiar-clave">Cambiar</button></div>` : ''; })()}
-      <div class="section-label"><span>Datos</span></div>
-      ${S.ultimoError ? `<div class="row" style="display:block"><div class="rt">Último problema al actualizar<small style="color:#d93025;word-break:break-word">${esc(S.ultimoError)}</small></div></div>` : ''}
+`,
+      datos: `      ${S.ultimoError ? `<div class="row" style="display:block"><div class="rt">Último problema al actualizar<small style="color:#d93025;word-break:break-word">${esc(S.ultimoError)}</small></div></div>` : ''}
       ${(() => { const n = pendientes().length; return n ? `<div class="row" style="display:block"><div class="rt">⚠️ ${n} cambio${n > 1 ? 's' : ''} tuyo${n > 1 ? 's' : ''} aún no ha${n > 1 ? 'n' : ''} llegado a la hoja<small>El resto de la banda no los ve todavía. La app los reenvía sola, pero puedes hacerlo ya.</small></div><button class="btn" style="margin-top:10px" data-act="reenviar">Reenviar ahora</button></div>` : ''; })()}
       <div class="row"><div class="rt">Origen<small>${esc(origen)}${S.actualizado ? ' · ' + esc(new Date(S.actualizado).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small></div></div>
       <button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar canciones y ensayos'}</button>
       <button class="btn sec" data-sec="diagnostico" style="margin-top:8px">🔎 Comprobar si me llega todo</button>
-      <p class="hint">Las canciones, los enlaces y las fechas los gestiona Samuel desde la hoja de Google de la banda. Los cambios llegan solos al abrir la app.</p>`;
+      <p class="hint">Las canciones, los enlaces y las fechas los gestiona Samuel desde la hoja de Google de la banda. Los cambios llegan solos al abrir la app.</p>`
+    };
+  }
+  const TITULOS_YO = { perfil: 'Mi perfil', avisos: 'Avisos y notificaciones', apariencia: 'Apariencia', seguridad: 'Seguridad', datos: 'Datos y conexión' };
+  function seccionYo(k) { const P = partesYo(); return `<h1 class="h-title" style="margin:6px 0 10px">${esc(TITULOS_YO[k] || '')}</h1>${P[k] || ''}`; }
+  function vistaPerfil() {
+    const yo = S.perfil.nombre;
+    if (!yo) {   // aún no ha elegido quién es: lo primero es eso
+      const P = partesYo();
+      return `<header class="top"><h1 class="h-title">Tu perfil</h1></header>${P.perfil}`;
+    }
+    const mb = (CFG.miembros || []).find(m => m.nombre === yo) || {};
+    const inst = (INSTR_BY_ID[S.perfil.inst] || {}).label || mb.rol || '';
+    const est = (ESTILOS[S.estilo || 'normal'] || ESTILOS.normal);
+    const modo = { claro: 'claro', noche: 'noche', auto: 'automático' }[S.tema] || 'automático';
+    const clave = (S.claves || {})[yo];
+    const fila = (k, e, t, sub) => `<button class="yo-it" data-sec="yo:${k}"><span class="yo-e">${e}</span><span class="yo-t"><b>${esc(t)}</b><small>${esc(sub)}</small></span><span class="g-chev2">›</span></button>`;
+    return `<header class="top"><h1 class="h-title">Hola, ${esc(apodoDe(yo))}</h1></header>
+      ${avisoCuota()}
+      ${(() => { const yo = S.perfil.nombre; const mio = (S.prestamos || []).filter(p => p.estado !== 'devuelto' && p.a === yo); return yo && mio.length ? `<button class="aviso aviso-cuota" data-sec="prestamos">🔁 Tienes cosas de otros: ${mio.map(p => esc(p.que) + ' (' + esc(apodoDe(p.de)) + ')').join(', ')}. No te olvides de devolverlas.</button>` : ''; })()}
+      <button class="yo-card" data-sec="yo:perfil" style="--mc:${colorMiembro(yo)}">${avatar(yo, 58)}<span class="yo-t"><b>${esc(mb.apodo || yo)}</b><small>${esc(inst)}${(S.cumples || {})[yo] ? ' · 🎂 ' + esc((S.cumples || {})[yo]) : ''}</small></span><span class="yo-edit">Editar</span></button>
+      <div class="yo-lista">
+        ${fila('avisos', '🔔', 'Avisos y notificaciones', [S.perfil.avisos ? 'Recordatorios sí' : 'Recordatorios no', estadoPush() === 'activo' && S.perfil.push !== false ? 'notificaciones sí' : 'notificaciones no'].join(' · '))}
+        ${fila('apariencia', '🎨', 'Apariencia', `${est.e} ${est.n} · modo ${modo}`)}
+        ${clave && clave.v || puedeEditar() ? fila('seguridad', '🔒', 'Seguridad', clave && clave.v ? 'Tu perfil tiene contraseña' : 'Contraseña y calendario') : ''}
+        ${fila('datos', '🔄', 'Datos y conexión', S.actualizado ? 'Actualizado a las ' + new Date(S.actualizado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Actualizar y comprobar')}
+      </div>
+      <div class="seg yo-modo">${[['claro', '☀️ Claro'], ['noche', '🌙 Noche'], ['auto', '⚙️ Auto']].map(([k, l]) => `<button class="${S.tema === k ? 'on' : ''}" data-tema="${k}">${l}</button>`).join('')}</div>
+      <p class="hint" style="text-align:center">Resakon · ${esc(ADMIN())} gestiona la banda desde la hoja de Google</p>`;
   }
 
   function vistaBienvenida() {
