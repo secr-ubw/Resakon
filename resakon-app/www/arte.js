@@ -365,7 +365,7 @@
     fechas: ['calendario', 'Elegid el mejor día'], salas: ['salas', 'Sitios donde tocar'],
     practica: ['practica', 'Lo que practica cada uno'], estadisticas: ['estadisticas', 'Quién viene a los ensayos'],
     grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'],
-    conc: ['salas', 'La cuenta atrás y lo que falta'], hoy: ['practica', 'El plan del próximo ensayo'], suscribir: ['calendario', 'Ensayos y conciertos en tu móvil'],
+    conc: ['salas', 'La cuenta atrás y lo que falta'], novedades: ['logros', 'Lo nuevo, contado por Cerati Jr.'], hoy: ['practica', 'El plan del próximo ensayo'], suscribir: ['calendario', 'Ensayos y conciertos en tu móvil'],
     historial: ['historial', 'Quién ha cambiado qué y cuándo'], semana: ['calendario', 'Lo que viene y lo pendiente'], juegos: ['logros', 'Practicar jugando'], wrapped: ['logros', 'Vuestro año en números'],
     cuotas: ['caja', 'Quién está al día'], prestamos: ['prestamos', 'Quién tiene qué'],
     redes: ['redes', 'Qué se sube, cuándo y quién'], contactos: ['ficha', 'Gente útil para la banda'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
