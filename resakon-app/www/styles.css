@@ -1878,3 +1878,45 @@ button.cpc-main { cursor: pointer; }
 .yo-modo { margin: 14px 0 6px; }
 /* Menos espacio entre bloques en general */
 .main .section-label { margin-top: 18px; }
+/* Chat: botón redondo flotante abajo a la derecha (fuera de la barra) */
+.chat-fab { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: calc(var(--tabs-h) + var(--safe-bottom) + 14px); z-index: 12; width: 54px; height: 54px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 65%, #8e44ff)); color: #fff; box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 40%, transparent), 0 2px 6px rgba(0, 0, 0, .18); transition: transform .15s; }
+.chat-fab[hidden] { display: none; }
+.chat-fab:active { transform: scale(.92); }
+.chat-fab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-fab .tab-badge { top: -2px; left: auto; right: -2px; }
+body.con-chat-fab .main { padding-bottom: calc(var(--tabs-h) + var(--safe-bottom) + 84px); }
+:root[data-estilo="terminal"] .chat-fab, :root[data-estilo="jazz"] .chat-fab, :root[data-estilo="minimal"][data-theme="dark"] .chat-fab, :root[data-estilo="metal"] .chat-fab { color: #111; }
+/* Suscribirse al calendario */
+.cal-sub { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.cal-sub > span:first-child { font-size: 22px; } .cs-t { flex: 1; min-width: 0; display: grid; } .cs-t b { font-size: 14px; } .cs-t small { color: var(--muted); font-size: 12px; }
+.sub-ops { display: grid; gap: 8px; margin: 12px 0 4px; }
+.sub-op { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: inherit; cursor: pointer; }
+.sub-op span { grid-row: span 2; font-size: 26px; } .sub-op b { font-size: 15px; } .sub-op small { color: var(--muted); font-size: 12.5px; }
+.sub-op.rec { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.sub-op.rec b::after { content: "  · recomendado"; color: var(--accent); font-weight: 700; font-size: 11.5px; }
+/* ¿Qué ensayamos hoy? */
+.hoy-ev { display: grid; gap: 2px; padding: 12px 14px; border-radius: 16px; background: var(--accent-soft); }
+.hoy-ev small { color: var(--muted); }
+.hoy-plan { display: grid; gap: 6px; margin-top: 12px; }
+.hoy-b { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg-2); }
+.hoy-b.montar, .hoy-b.descanso { background: transparent; border-style: dashed; }
+.hoy-b.pase { border-color: color-mix(in srgb, #ff6a3d 45%, var(--line)); background: color-mix(in srgb, #ff6a3d 8%, var(--bg-2)); }
+.hoy-h { width: 42px; flex: none; font-size: 12px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hoy-e { font-size: 18px; flex: none; }
+.hoy-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.hoy-t .lnk, .hoy-t b { font-weight: 700; font-size: 14.5px; text-align: left; min-height: 0; padding: 0; color: var(--text); overflow-wrap: anywhere; }
+.hoy-t small { color: var(--muted); font-size: 11.5px; }
+.hoy-b .chip { flex: none; }
+/* Instagram */
+.ig-form { display: flex; align-items: center; gap: 8px; }
+.ig-at { font-weight: 800; color: var(--muted); font-size: 18px; }
+.ig-form .inp { flex: 1; min-width: 0; }
+.ig-form .btn { width: auto; flex: none; padding: 10px 16px; }
+.ig-lista { border-radius: 18px; border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; }
+.ig-it { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ig-it:first-child { border-top: 0; }
+.ig-logo { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-size: 19px; background: linear-gradient(45deg, #f9ce34, #ee2a7b 55%, #6228d7); flex: none; }
+.ig-yo { display: block; width: 100%; margin: 14px 0 4px; padding: 12px; border-radius: 14px; border: 0; background: linear-gradient(90deg, color-mix(in srgb, #ee2a7b 14%, var(--bg-2)), color-mix(in srgb, #6228d7 14%, var(--bg-2))); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.cal-add { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0; }
+.cal-add .mini-link { font-size: 13px; }

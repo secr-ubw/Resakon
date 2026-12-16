@@ -262,6 +262,8 @@
     const REDES = [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['web', 'Web']];
     const enlace = (v) => /^https?:\/\//i.test(v) ? v : '';
     let redes = REDES.filter(([k]) => enlace(ficha[k] || '')).map(([k, l]) => `<a href="${esc(ficha[k])}" target="_blank" rel="noopener">${l}</a>`);
+    const igB = String(CFG.instagram || '').replace(/^@/, '').toLowerCase();
+    if (!enlace(ficha.instagram || '') && /^[a-z0-9._]{1,30}$/.test(igB)) redes.unshift(`<a href="https://www.instagram.com/${igB}/" target="_blank" rel="noopener">Instagram @${esc(igB)}</a>`);
     if (ficha.email) redes.push(`<a class="c" href="mailto:${esc(ficha.email)}">✉ ${esc(ficha.email)}</a>`);
     if (ficha.telefono) redes.push(`<a class="c" href="tel:${esc(ficha.telefono.replace(/\s/g, ''))}">☎ ${esc(ficha.telefono)}</a>`);
     if (redes.length) document.getElementById('redes').innerHTML = redes.join(''); else document.getElementById('redes-sec').remove();

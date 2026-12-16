@@ -333,6 +333,8 @@
     } catch { return null; }
   }
   const respuestasOK = () => !!formCfg();
+  const limpiaIG = (v) => { const h = String(v || '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '').toLowerCase(); return /^[a-z0-9._]{1,30}$/.test(h) ? h : ''; };
+  const urlIG = (h) => 'https://www.instagram.com/' + encodeURIComponent(h) + '/';
   const claveEv = (e) => `${e.fecha} ${e.inicio || ''}`.trim();
 
   function parseMarca(s) {
@@ -368,7 +370,7 @@
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, planes = {}, actas = {}, entradas = {}, objetivos = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
@@ -379,6 +381,7 @@
       if (r.tipo === 'setlist' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) setlists[r.ensayo] = r;
       if (r.tipo === 'encuesta' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) encuestas[r.ensayo] = r;
       if (r.tipo === 'disp' && r.ensayo) (disp[r.ensayo] = disp[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'ig') { const h = limpiaIG(r.respuesta || r.detalle); igs[r.nombre] = h || '-'; }
       if (r.tipo === 'cumple') { if (/^\d{1,2}\/\d{1,2}$/.test(r.detalle)) cumples[r.nombre] = r.detalle; else delete cumples[r.nombre]; }
       if (r.tipo === 'plan' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) planes[r.ensayo] = r;
       if (r.tipo === 'objetivo' && r.ensayo && r.nombre === (CFG.admin || 'Samuel')) objetivos[r.ensayo] = r;
@@ -387,7 +390,7 @@
       if (r.tipo === 'tarea' && r.ensayo) ((tareas[r.ensayo] = tareas[r.ensayo] || {})[r.respuesta] = r);
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -793,6 +796,7 @@
       case 'practica': return `apuntó ${parseInt(R, 10) || 0} min de práctica de ${tituloCancion(r.ensayo)}`;
       case 'voto': return `votó ${R === 'si' || R === 'up' || R === '1' ? 'a favor' : R === 'no' || R === 'down' ? 'en contra' : '«' + R + '»'} de una propuesta`;
       case 'foto': return 'cambió su foto de perfil';
+      case 'ig': return r.respuesta ? `puso su Instagram (@${limpiaIG(r.respuesta)})` : 'quitó su Instagram';
       case 'cumple': return r.detalle ? `puso su cumpleaños (${r.detalle})` : 'quitó su cumpleaños';
       case 'setlist': return `cambió el setlist de ${nombreEvento(r.ensayo)}`;
       case 'tarea': return `${r.detalle === 'quitar' ? 'se quitó de' : 'se apuntó a'} «${R}» en ${nombreEvento(r.ensayo)}`;
@@ -1674,8 +1678,10 @@
   }
   function badgeChat() {
     const b = document.getElementById('chat-badge'); if (!b) return;
-    const tab = b.closest('.tab'); if (tab) tab.hidden = !CHAT_ON;
-    document.body.classList.toggle('sin-chat', !CHAT_ON);
+    const fab = document.getElementById('chat-fab'), tabs = document.querySelector('.tabs');
+    if (fab) fab.hidden = !CHAT_ON || !tabs || tabs.style.display === 'none';
+    document.body.classList.add('sin-chat');           // el chat ya no va en la barra de abajo
+    document.body.classList.toggle('con-chat-fab', CHAT_ON);
     if (!CHAT_ON) { b.hidden = true; return; }
     const n = chatNoLeidos();
     b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
@@ -2047,7 +2053,9 @@
           ${p.copy ? `<button class="mini-link" data-copiar="${esc(p.copy)}">Copiar texto sugerido</button>` : ''}</div>
         <button class="mini" data-post="${esc(p.id)}">✎</button></div>`;
     return `<h1 class="h-title" style="margin:6px 0 4px">Redes sociales</h1>
-      <button class="btn" data-post="nuevo" style="margin:10px 0 4px">+ Publicación</button>
+      ${bloqueIGBanda()}
+      <div class="section-label"><span>Publicaciones</span></div>
+      <button class="btn" data-post="nuevo" style="margin:0 0 4px">+ Publicación</button>
       <div class="section-label"><span>Por publicar</span><span>${pend.length}</span></div>
       ${pend.length ? pend.map(fila).join('') : '<p class="empty-state">No hay publicaciones pendientes.</p>'}
       ${conc.map(e => { const k = claveEv(e); const ya = S.posts.some(p => p.ev === k);
@@ -2547,6 +2555,7 @@
     const porPublicar = S.posts.filter(p => p.estado !== 'hecho').length;
     // Todos los apartados: id → [título, subtítulo]
     const A = {
+      hoy: ['¿Qué ensayamos hoy?', 'Plan automático según «Me la sé»'],
       semana: ['Tu semana', 'Resumen de los próximos 7 días'],
       reto: ['Reto de la semana', (() => { try { const r = retoDe(semanaISO()); return (S.perfil.nombre && retoCumplido(S.perfil.nombre, semanaISO()) ? '✓ ' : '') + r.t; } catch { return 'Uno nuevo cada lunes'; } })()],
       escuela: ['Escuela', (() => { const yo = S.perfil.nombre, k = Object.keys(((S.lecciones || {})[yo]) || {}).length; return `${k} de ${LECCIONES.length} lecciones de teoría`; })()],
@@ -2566,7 +2575,7 @@
       equipo: ['Equipo', `${conEquipo}/${ms.length} lo han puesto`],
       prestamos: ['Préstamos', prestados ? `${prestados} cosa${prestados > 1 ? 's' : ''} prestada${prestados > 1 ? 's' : ''}` : 'Todo en su sitio'],
       salas: ['Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`],
-      redes: ['Redes', porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente'],
+      redes: ['Redes', (porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente') + ' · @' + IG_BANDA()],
       ficha: ['Ficha pública', 'Para salas y redes'],
       contactos: ['Contactos', `${S.contactos.length} contacto${S.contactos.length === 1 ? '' : 's'}`],
       chat: ['Chat', (() => { const n = chatNoLeidos(), u = (S.chat || [])[(S.chat || []).length - 1]; return n ? `${n} sin leer` : u ? `${apodoDe(u.autor)}: ${String(u.texto).slice(0, 28)}` : 'Escribe a la banda'; })()],
@@ -2585,7 +2594,7 @@
     if (!esAdmin()) delete A.maestro;
     // Ordenado de lo más diario a lo menos: ensayar → aprender → herramientas → hablar → bolos → dinero → control
     const GRUPOS = [
-      ['musica', 'Ensayar', 'Tu semana, fechas, reto, repertorio y asistencia', ['semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
+      ['musica', 'Ensayar', 'Plan del ensayo, tu semana, fechas, reto y asistencia', ['hoy', 'semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
       ['aprender', 'Aprender', 'Escuela, acordes y juegos', ['escuela', 'acordes', 'juegos']],
       ['herr', 'Herramientas', 'Metrónomo, afinador, transportador y grabadora', ['metronomo', 'afinador', 'transporte', 'grabadora']],
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
@@ -2600,6 +2609,7 @@
     const nChat = CHAT_ON ? chatNoLeidos() : 0;
     if (nChat) ahora.push(['chat', '💬', (S.chat || []).some(m => m.t > chatVisto() && meMencionan(m)) ? 'Te han mencionado en el chat' : `${nChat} mensaje${nChat > 1 ? 's' : ''} nuevo${nChat > 1 ? 's' : ''}`, 'Chat de la banda', true]);
     if (yo && S.cuotaCfg && cuotasPendientes(yo).length) { const p = cuotasPendientes(yo); ahora.push(['cuotas', '💶', `Pagar la cuota de ${p.map(nombreMes).join(', ')}`, `${euros((S.cuotaCfg.importe || 0) * p.length)} · toca para avisar a ${ADMIN()} cuando la pagues`, true]); }
+    { const hoyIso = isoDay(new Date()); const eh = (S.data.eventos || []).find(x => x.fecha === hoyIso && x.tipo !== 'concierto'); if (eh) ahora.push(['hoy', '📋', 'Hoy hay ensayo: mira qué toca', (eh.inicio ? 'A las ' + eh.inicio + ' · ' : '') + 'plan automático', true]); }
     if (nAbiertasFechas) ahora.push(['fechas', '🗓️', `Votar fechas de ensayo`, `${nAbiertasFechas} votación${nAbiertasFechas > 1 ? 'es' : ''} abierta${nAbiertasFechas > 1 ? 's' : ''}`, true]);
     if (abiertas) ahora.push(['votos', '🗳️', `Votar canciones`, `${abiertas} votación${abiertas > 1 ? 'es' : ''} abierta${abiertas > 1 ? 's' : ''}`, true]);
     const misPosts = S.posts.filter(p => p.estado !== 'hecho' && p.quien === yo).length;
@@ -2635,7 +2645,7 @@
       </div>`;
   }
   // Palabras extra para encontrar cada apartado con el buscador
-  const BUSCA_EXTRA = { afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
+  const BUSCA_EXTRA = { hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
   function seccionGrupo(g) {
     if (!S._banda) vistaBanda();
     const { A, GRUPOS, ahora } = S._banda;
@@ -2657,7 +2667,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -3455,6 +3465,30 @@
       return { nombre, fecha: d, dias: Math.round((d - hoy) / DIA) };
     }).filter(Boolean).sort((a, b) => a.dias - b.dias);
   }
+  /* ---------- Instagram: el de la banda (config.js) y el de cada uno, si quiere ponerlo ---------- */
+  const IG_BANDA = () => limpiaIG(CFG.instagram || 'resakon_oficial');
+  function bloqueIG() {
+    if (!respuestasOK() || !S.perfil.nombre) return '';
+    const mio = (S.igs || {})[S.perfil.nombre] || '';
+    return `<div class="section-label"><span>Tu Instagram</span><small>opcional</small></div>
+      <div class="ig-form"><span class="ig-at">@</span><input class="inp" id="ig-in" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="tu_usuario" value="${esc(mio)}"><button class="btn" data-act="ig-guardar">Guardar</button></div>
+      ${mio ? `<button class="lnk" data-act="ig-quitar" style="margin-top:4px">Quitar mi Instagram</button>` : ''}
+      <p class="hint">Sale en «Redes → La banda en Instagram», como en la bio de @${esc(IG_BANDA())}. Puedes cambiarlo o quitarlo cuando quieras.</p>`;
+  }
+  function bloqueIGBanda() {
+    const b = IG_BANDA(), ms = (CFG.miembros || []).filter(m => (S.igs || {})[m.nombre]);
+    return `<div class="section-label"><span>La banda en Instagram</span></div>
+      <div class="ig-lista">
+        ${b ? `<button class="ig-it ig-banda" data-url="${esc(urlIG(b))}"><span class="ig-logo">📸</span><span class="yo-t"><b>@${esc(b)}</b><small>Cuenta oficial de Resakon</small></span><span class="g-chev2">›</span></button>` : ''}
+        ${ms.map(m => `<button class="ig-it" data-url="${esc(urlIG(S.igs[m.nombre]))}">${avatar(m.nombre, 36)}<span class="yo-t"><b>@${esc(S.igs[m.nombre])}</b><small>${esc(m.apodo || m.nombre)}${m.rol ? ' · ' + esc(m.rol) : ''}</small></span><span class="g-chev2">›</span></button>`).join('')}
+      </div>
+      ${S.perfil.nombre && !(S.igs || {})[S.perfil.nombre] ? '<p class="hint">¿Quieres que salga el tuyo? Ponlo en <button class="lnk" data-sec="yo:perfil">Yo → Mi perfil</button>.</p>' : ''}`;
+  }
+  function guardarIG(v) {
+    const h = v ? limpiaIG(v) : '';
+    if (v && !h) return toast('Ese usuario no vale: solo letras, números, puntos y guiones bajos');
+    enviarRespuesta({ tipo: 'ig', respuesta: h }).then(() => { toast(h ? 'Instagram guardado 📸' : 'Instagram quitado'); render(); }).catch(err => toast('No se pudo guardar: ' + err.message));
+  }
   function bloqueCumple() {
     if (!respuestasOK() || !S.perfil.nombre) return '';
     const mio = (S.cumples || {})[S.perfil.nombre] || '';
@@ -4177,11 +4211,73 @@
     return null;
   }
   function planPropuesto(e) {
+    try { const r = planHoy(); if (r.e && r.e.id === e.id && r.bloques.length > 2) return r.bloques.map(b => ({ t: b.t, m: b.m })); } catch { /* usa el sencillo */ }
     const ids = e.canciones.length ? e.canciones : S.data.canciones.slice(0, 6).map(c => c.id);
     const total = e.inicio && e.fin ? (toDate(e.fecha, e.fin) - toDate(e.fecha, e.inicio)) / 60000 : 180;
     const porCancion = Math.max(8, Math.floor((total - 30) / Math.max(1, ids.length)));
     return [{ t: 'Montar y afinar', m: 15 }, ...ids.map(id => ({ t: cancion(id)?.titulo || id, m: porCancion })), { t: 'Repaso final y recoger', m: 15 }];
   }
+  /* ---------- «¿Qué ensayamos hoy?»: plan automático ----------
+     Puntúa cada canción por lo poco que se la sabe la banda («Me la sé») y por el tiempo que hace
+     que no se ensaya; reparte el tiempo del ensayo y acaba con un pase de las que mejor salen. */
+  function planHoy() {
+    const hoy = isoDay(new Date());
+    const e = (S.data.eventos || []).filter(x => x.fecha >= hoy && x.tipo !== 'concierto').sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio))[0] || null;
+    const total = S.hoyMin || (e && e.inicio && e.fin ? Math.round((toDate(e.fecha, e.fin) - toDate(e.fecha, e.inicio)) / 60000) : 120);
+    const ms = CFG.miembros || [], nM = ms.length || 1;
+    const ultima = {};
+    (S.data.eventos || []).filter(x => x.fecha < hoy && x.tipo !== 'concierto').forEach(x => { const a = actaDe(x); (a && a.canciones ? a.canciones : x.canciones).forEach(id => { if (!ultima[id] || ultima[id] < x.fecha) ultima[id] = x.fecha; }); });
+    const base = e && e.canciones.length ? e.canciones : S.data.canciones.map(c => c.id);
+    const info = base.map(id => {
+      const c = cancion(id); if (!c) return null;
+      const p = (S.progreso || {})[id] || {};
+      const sabe = ms.filter(m => p[m.nombre] && p[m.nombre].respuesta === 'sabe').length;
+      const proc = ms.filter(m => p[m.nombre] && p[m.nombre].respuesta === 'proceso').length;
+      const flojo = 1 - (sabe + proc * 0.5) / nM;
+      const dias = ultima[id] ? Math.round((Date.now() - toDate(ultima[id])) / DIA) : null;
+      const imp = norm(c.estado || '').startsWith('impres');
+      const score = 0.6 * flojo + 0.4 * (dias == null ? 1 : Math.min(dias, 42) / 42) + (imp ? 0.15 : 0);
+      const motivo = [`${sabe} de ${nM} se la saben`, dias == null ? 'sin ensayar todavía' : dias <= 7 ? 'se tocó hace poco' : `hace ${dias >= 14 ? Math.round(dias / 7) + ' semanas' : dias + ' días'} que no se toca`, imp ? 'imprescindible' : ''].filter(Boolean).join(' · ');
+      return { id, c, flojo, score, motivo, m: flojo >= 0.6 ? 15 : flojo >= 0.3 ? 10 : 6 };
+    }).filter(Boolean);
+    const bloques = [{ t: 'Montar y afinar', m: 15, tipo: 'montar' }];
+    const finalM = total >= 90 ? 15 : 10;
+    let queda = total - 15 - finalM;
+    const usadas = new Set();
+    const desc = total >= 150 ? Math.round(total / 2) : 0;
+    let llevado = 15;
+    for (const x of info.slice().sort((a, b) => b.score - a.score)) {
+      if (queda < 6) break;
+      const m = Math.min(x.m, queda);
+      if (desc && llevado < desc && llevado + m >= desc) { bloques.push({ t: 'Descanso', m: 5, tipo: 'descanso' }); queda -= 5; llevado += 5; }
+      bloques.push({ t: x.c.titulo, m, id: x.id, motivo: x.motivo, tipo: 'cancion' }); usadas.add(x.id); queda -= m; llevado += m;
+    }
+    const pase = info.slice().sort((a, b) => a.flojo - b.flojo).slice(0, 3).map(x => x.c.titulo);
+    if (pase.length) bloques.push({ t: 'Pase seguido: ' + pase.join(', '), m: finalM + Math.max(0, queda), tipo: 'pase' });
+    const sinMarcar = info.filter(x => !Object.keys((S.progreso || {})[x.id] || {}).length).length;
+    return { e, total, bloques, sinMarcar, fuera: info.filter(x => !usadas.has(x.id)).map(x => x.c.titulo) };
+  }
+  function seccionHoy() {
+    const r = planHoy(), e = r.e;
+    const guardado = e && planDe(e);
+    let reloj = e && e.inicio ? toDate(e.fecha, e.inicio) : null;
+    const hora = () => { if (!reloj) return ''; const h = `${pad(reloj.getHours())}:${pad(reloj.getMinutes())}`; return h; };
+    const cuando = e ? `${cap1(cuentaAtras(e).toLowerCase())} · ${cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'long' }))}${e.inicio ? ' · ' + e.inicio + (e.fin ? '–' + e.fin : '') : ''}${e.lugar ? ' · ' + e.lugar : ''}` : 'No hay ningún ensayo en el calendario';
+    const EMO = { montar: '🔌', descanso: '☕', pase: '🔥', cancion: '🎵' };
+    return `<h1 class="h-title" style="margin:6px 0 4px">¿Qué ensayamos hoy?</h1>
+      <p class="hint" style="margin-top:0">Un plan automático con lo que menos se sabe la banda y lo que hace más tiempo que no se toca. Acaba con un pase de las que mejor salen, para irse con buen sabor de boca.</p>
+      <div class="hoy-ev"><b>${e ? '📅 Para el próximo ensayo' : '📅 Ensayo libre'}</b><small>${esc(cuando)}</small></div>
+      <div class="seg" style="margin:10px 0 4px">${[60, 90, 120, 180].map(m => `<button class="${r.total === m ? 'on' : ''}" data-hoymin="${m}">${m < 120 ? m + ' min' : m / 60 + ' h'}</button>`).join('')}</div>
+      ${guardado ? `<div class="aviso">📋 ${esc(ADMIN())} ya ha preparado un plan para este ensayo. Lo tienes en el ensayo, en el calendario. Este es solo una propuesta automática.</div>` : ''}
+      ${r.sinMarcar ? `<div class="aviso">💡 ${r.sinMarcar} ${r.sinMarcar > 1 ? 'canciones' : 'canción'} sin marcar en «Me la sé». Cuanto más marquéis, mejor acierta el plan.</div>` : ''}
+      <div class="hoy-plan">${r.bloques.map(b => { const h = hora(); if (reloj) reloj = new Date(reloj.getTime() + b.m * 60000);
+        return `<div class="hoy-b ${b.tipo}">${h ? `<span class="hoy-h">${h}</span>` : ''}<span class="hoy-e">${EMO[b.tipo] || '🎵'}</span><span class="hoy-t">${b.id ? `<button class="lnk" data-song="${esc(b.id)}">${esc(b.t)}</button>` : `<b>${esc(b.t)}</b>`}${b.motivo ? `<small>${esc(b.motivo)}</small>` : ''}</span><span class="chip">${b.m} min</span></div>`; }).join('')}</div>
+      ${r.fuera.length ? `<p class="hint">No caben hoy: ${esc(r.fuera.join(', '))}.</p>` : ''}
+      <button class="btn" style="margin-top:12px" data-act="hoy-empezar">▶ Empezar y seguir el plan</button>
+      ${e && esAdmin() ? `<button class="btn sec" style="margin-top:8px" data-act="hoy-guardar">${S.guardando ? 'Guardando…' : guardado ? '📋 Sustituir el plan del ensayo por este' : '📋 Guardar como plan del ensayo'}</button>` : ''}
+      <p class="hint">Durante el ensayo: pantalla grande con el tiempo de cada paso, aviso al acabar y la pantalla no se apaga.</p>`;
+  }
+
   function bloquePlan(e) {
     const plan = planDe(e);
     if (!plan && !esAdmin()) return '';
@@ -4208,9 +4304,10 @@
   function leerEditorPlan() {
     S.editPlan.bloques.forEach((b, i) => { const t = document.querySelector(`[data-pt="${i}"]`), m = document.querySelector(`[data-pm="${i}"]`); if (t) b.t = t.value; if (m) b.m = Math.max(1, parseInt(m.value, 10) || 1); });
   }
-  const Plan = { ev: null, i: 0, fin: 0, pausa: 0, timer: 0, lock: null };
+  const Plan = { ev: null, i: 0, fin: 0, pausa: 0, timer: 0, lock: null, bloques: null };
+  const bloquesPlan = () => { if (Plan.bloques) return Plan.bloques; const e = evento(Plan.ev); return e ? planDe(e) || [] : []; };
   function planRunHTML() {
-    const e = evento(Plan.ev); const p = e ? planDe(e) || [] : [];
+    const p = bloquesPlan();
     const b = p[Plan.i]; const sig = p[Plan.i + 1];
     const queda = Plan.pausa || Math.max(0, Plan.fin - Date.now());
     return `<div class="escena">
@@ -4227,7 +4324,7 @@
     try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch { /* nada */ }
   }
   function planIr(i) {
-    const e = evento(Plan.ev); const p = e ? planDe(e) || [] : [];
+    const p = bloquesPlan();
     Plan.i = Math.max(0, Math.min(i, p.length)); Plan.pausa = 0;
     Plan.fin = p[Plan.i] ? Date.now() + (+p[Plan.i].m || 1) * 60000 : 0;
     pintarPlan();
@@ -4237,7 +4334,7 @@
     if (Plan.pausa || !Plan.fin) return;
     const queda = Plan.fin - Date.now();
     const c = document.getElementById('plan-cuenta'); if (c) { c.textContent = mmss(Math.max(0, queda) / 1000); c.classList.toggle('casi', queda < 60000); }
-    const e = evento(Plan.ev); const b = e && (planDe(e) || [])[Plan.i];
+    const b = bloquesPlan()[Plan.i];
     const bar = document.getElementById('plan-bar'); if (bar && b) bar.style.width = Math.min(100, 100 - queda / ((+b.m || 1) * 600)) + '%';
     if (queda <= 0) { pitido(); toast('⏰ ¡Tiempo! Siguiente paso'); planIr(Plan.i + 1); }
   }
@@ -4703,6 +4800,56 @@
     elegirCarpeta();
   }
 
+  // Enlace para crear este ensayo en Google Calendar (en Android abre la app de Calendar ya rellena)
+  function urlGoogleEvento(e) {
+    const f = e.fecha.replace(/-/g, ''), h = (x) => x.replace(':', '') + '00';
+    let fechas;
+    if (e.inicio) {
+      let fin = e.fin;
+      if (!fin || fin <= e.inicio) { const d = toDate(e.fecha, e.inicio); d.setHours(d.getHours() + (e.tipo === 'concierto' ? 3 : 2)); fin = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+      fechas = `${f}T${h(e.inicio)}/${f}T${h(fin)}`;
+    } else { const d = toDate(e.fecha); d.setDate(d.getDate() + 1); fechas = `${f}/${isoDay(d).replace(/-/g, '')}`; }
+    const titulo = e.tipo === 'concierto' ? `🎤 Concierto${e.lugar ? ': ' + e.lugar : ''} · Resakon` : `🎸 ${e.tipoLabel || 'Ensayo'} · Resakon`;
+    const canc = (e.canciones || []).map(id => (cancion(id) || {}).titulo).filter(Boolean);
+    const det = [canc.length ? 'Canciones: ' + canc.join(', ') : '', e.notas || ''].filter(Boolean).join('\n\n');
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(titulo) + '&dates=' + fechas + '&ctz=Europe%2FMadrid' + (e.lugar ? '&location=' + encodeURIComponent(e.lugar) : '') + (det ? '&details=' + encodeURIComponent(det) : '');
+  }
+  /* ---------- Widget de Android «Próximo ensayo»: la app le deja los próximos ensayos ---------- */
+  let widgetUltimo = '';
+  function actualizarWidget() {
+    if (!isNative || !S.perfil.nombre) return;
+    const P = plugin('Preferences'); if (!P) return;
+    try {
+      const hoy = isoDay(new Date()), yo = S.perfil.nombre;
+      const eventos = (S.data.eventos || []).filter(e => e.fecha >= hoy).slice(0, 6).map(e => {
+        const a = (S.asis || {})[claveEv(e)] || {};
+        return { fecha: e.fecha, inicio: e.inicio || '', fin: e.fin || '', lugar: e.lugar || '', concierto: e.tipo === 'concierto', van: Object.values(a).filter(r => r.respuesta === 'si' || r.respuesta === 'tarde').length, mia: (a[yo] || {}).respuesta || '' };
+      });
+      const v = JSON.stringify({ yo, eventos });
+      if (v === widgetUltimo) return;
+      widgetUltimo = v;
+      P.set({ key: 'widget', value: v }).catch(() => {});
+    } catch { /* el widget es opcional */ }
+  }
+  /* ---------- Suscribirse al calendario desde el móvil (calendario.ics que publica GitHub cada hora) ---------- */
+  function urlCalendario() { const [o, r] = String(CFG.repo || 'secr-ubw/Resakon').split('/'); return CFG.calendarioIcs || `https://${o.toLowerCase()}.github.io/${r}/calendario.ics`; }
+  function seccionSuscribir() {
+    const u = urlCalendario(), wc = u.replace(/^https:/, 'webcal:');
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const google = 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(wc);
+    return `<h1 class="h-title" style="margin:6px 0 4px">Calendario en tu móvil</h1>
+      ${isNative ? '' : ''}<p class="hint" style="margin-top:0">Suscríbete una vez y los ensayos y conciertos de Resakon aparecen en el calendario de tu móvil, junto a tus cosas. Se actualizan solos y te avisan con las alarmas normales del móvil, aunque no abras la app.</p>
+      <div class="sub-ops">
+        <button class="sub-op ${ios ? 'rec' : ''}" data-webcal="${esc(wc)}"><span>🍎</span><b>iPhone / iPad / Mac</b><small>Se abre el Calendario y pulsas «Suscribirse»</small></button>
+        <button class="sub-op ${ios ? '' : 'rec'}" data-url="${esc(google)}"><span>📅</span><b>Google Calendar (Android)</b><small>Se abre Google Calendar y pulsas «Añadir»</small></button>
+        <button class="sub-op" data-copiar-txt="${esc(u)}"><span>🔗</span><b>Copiar el enlace</b><small>Para Outlook u otros calendarios: «Añadir calendario desde URL»</small></button>
+      </div>
+      <div class="section-label"><span>Bueno saber</span></div>
+      <div class="aviso">⏱️ <b>Google Calendar</b> tarda en actualizar (a veces hasta un día). Si te urge un cambio, mira la app: ahí está al momento. El iPhone se actualiza cada hora.</div>
+      <div class="aviso">📱 En <b>Android</b>, si el botón de Google no te deja añadirlo, abre <b>calendar.google.com</b> en el navegador → «Otros calendarios» → «＋» → «Desde URL» y pega el enlace. Luego en la app de Google Calendar → ☰ → activa «Resakon».</div>
+      <div class="aviso">🔕 Para dejar de verlo, borra el calendario «Resakon» de tu app de calendario. La asistencia se sigue confirmando en esta app.</div>`;
+  }
+
   /* ---------- Botón «＋» de la barra de abajo ---------- */
   function opcionesAnadir() {
     const adm = puedeEditar();
@@ -5024,6 +5171,32 @@
   /* ---------------- Avisos (notificaciones locales) ---------------- */
   function hashId(s) { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h) % 2000000000 + 1; }
 
+  /* Botones en el aviso de la víspera: responder la asistencia sin abrir el ensayo */
+  let accionesListas = false;
+  async function prepararAccionesAvisos() {
+    const LN = plugin('LocalNotifications');
+    if (!LN || accionesListas) return;
+    accionesListas = true;
+    try {
+      await LN.registerActionTypes({ types: [{ id: 'RESAKON_ASIS', actions: [
+        { id: 'si', title: '✅ Voy' }, { id: 'tarde', title: '⏱ Llego tarde' }, { id: 'no', title: '✕ No puedo', destructive: true }] }] });
+      LN.addListener('localNotificationActionPerformed', async (a) => {
+        const ex = (a && a.notification && a.notification.extra) || {}, acc = a && a.actionId;
+        if (!ex.ev) return;
+        if (ESTADOS[acc]) {
+          if (!S.perfil.nombre) return;
+          const nota = (((S.asis || {})[ex.ev] || {})[S.perfil.nombre] || {}).detalle || '';
+          try {
+            await enviarRespuesta({ tipo: 'asistencia', ensayo: ex.ev, respuesta: acc, detalle: nota });
+            toast(acc === 'no' ? 'Apuntado: no puedes ir' : acc === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo');
+          } catch (e) { toast('No se pudo enviar: ' + e.message + '. Se reenviará solo.'); }
+          render(); return;
+        }
+        const e = (S.data.eventos || []).find(x => claveEv(x) === ex.ev);   // tocar el aviso: abre el ensayo
+        if (e) { S.view = 'calendario'; S.detalle = null; S.pila = []; render(); abrirDetalle('evento', e.id); }
+      });
+    } catch (e) { accionesListas = false; console.warn('Acciones de avisos', e); }
+  }
   async function programarAvisos(pedirPermiso) {
     const LN = plugin('LocalNotifications');
     if (!LN) return;
@@ -5033,6 +5206,7 @@
         await LN.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
       }
       if (!S.perfil.avisos) return;
+      prepararAccionesAvisos();
       let perm = await LN.checkPermissions();
       if (perm.display !== 'granted' && pedirPermiso) perm = await LN.requestPermissions();
       if (perm.display !== 'granted') {
@@ -5049,7 +5223,9 @@
         const que = ev.tipo === 'concierto' ? 'Concierto' : cap1(ev.tipoLabel.toLowerCase());
         const donde = ev.lugar ? ` en ${ev.lugar}` : '';
         if (vispera > ahora) {
-          lista.push({ id: hashId(ev.id + 'v'), title: `Mañana: ${que}`, body: `${ev.inicio ? 'A las ' + ev.inicio : 'Mañana'}${donde}. ¡Repasa tus canciones!`, schedule: { at: vispera, allowWhileIdle: true } });
+          { const ya = (((S.asis || {})[claveEv(ev)] || {})[S.perfil.nombre] || {}).respuesta, est = ya && ESTADOS[ya];
+            lista.push({ id: hashId(ev.id + 'v'), title: `Mañana: ${que}`, body: `${ev.inicio ? 'A las ' + ev.inicio : 'Mañana'}${donde}.${est ? ` Tienes puesto: ${est.label}.` : ' ¿Vas?'} Toca un botón para responder.`, schedule: { at: vispera, allowWhileIdle: true },
+              actionTypeId: ev.tipo === 'concierto' ? undefined : 'RESAKON_ASIS', extra: { ev: claveEv(ev), id: ev.id } }); }
         }
         if (ev.inicio) {
           const antes = new Date(inicio.getTime() - 2 * 3600000);
@@ -5311,6 +5487,7 @@
 
     return `
       <header class="top"><h1 class="h-title">Calendario</h1>${editor() ? '<button class="btn add" data-act="nuevo">+ Nuevo</button>' : ''}</header>
+      <button class="cal-sub" data-sec="suscribir"><span>📲</span><span class="cs-t"><b>Ponlo en el calendario de tu móvil</b><small>Google Calendar o iPhone · se actualiza solo</small></span><span class="g-chev2">›</span></button>
       <div class="cal-head">
         <button class="icon-btn" data-act="mes-1" aria-label="Mes anterior">${svg('left')}</button>
         <div class="m">${esc(fmt(m, { month: 'long', year: 'numeric' }))}</div>
@@ -5347,6 +5524,7 @@
     return {
       perfil: `      ${bloqueFotoPerfil()}
       ${bloqueCumple()}
+      ${bloqueIG()}
       <div class="section-label"><span>Tu instrumento</span></div>
       <div class="seg">${INSTR.map(i => `<button class="${S.perfil.inst === i.id ? 'on' : ''}" data-inst="${i.id}">${i.label}</button>`).join('')}</div>
       <p class="hint">En cada canción verás primero los tutoriales y pistas de tu instrumento.</p>
@@ -5357,7 +5535,7 @@
       <div class="section-label"><span>¿No eres tú? Cambia de persona</span></div>
       <div class="members">${miembros}</div>
 `,
-      avisos: `      <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
+      avisos: `${isNative ? `<div class="aviso">🧩 <b>Widget en la pantalla de inicio</b>: mantén pulsado un hueco de la pantalla de inicio → <b>Widgets</b> → <b>Resakon</b> → arrástralo. Enseña el próximo ensayo, si vas y cuántos van. Tocarlo abre la app.</div>` : ''}      <div class="row"><div class="rt">Recordatorios de ensayos<small>La víspera a las ${esc(CFG.horaAvisoVispera || '20:00')} y 2 horas antes</small></div>
         <button class="switch ${S.perfil.avisos ? 'on' : ''}" data-act="avisos" aria-label="Recordatorios"></button></div>
       ${isNative ? '' : '<p class="hint">Los recordatorios solo funcionan en la app instalada (APK).</p>'}
       ${bloquePush()}
@@ -5435,7 +5613,7 @@
         ${fila('datos', '🔄', 'Datos y conexión', S.actualizado ? 'Actualizado a las ' + new Date(S.actualizado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Actualizar y comprobar')}
       </div>
       <div class="seg yo-modo">${[['claro', '☀️ Claro'], ['noche', '🌙 Noche'], ['auto', '⚙️ Auto']].map(([k, l]) => `<button class="${S.tema === k ? 'on' : ''}" data-tema="${k}">${l}</button>`).join('')}</div>
-      <p class="hint" style="text-align:center">Resakon · ${esc(ADMIN())} gestiona la banda desde la hoja de Google</p>`;
+      <button class="ig-yo" data-url="${esc(urlIG(IG_BANDA()))}">📸 Síguenos en Instagram: <b>@${esc(IG_BANDA())}</b></button>`;
   }
 
   function vistaBienvenida() {
@@ -5541,6 +5719,7 @@
         ${e.inicio ? `<div class="fact">${svg('clock')}<span class="ft">${esc(e.inicio)}${e.fin ? ' – ' + esc(e.fin) : ''}<small>Horario</small></span></div>` : ''}
         ${e.lugar ? `<button class="fact" data-url="${esc('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.lugar))}">${svg('pin')}<span class="ft">${esc(e.lugar)}<small>Abrir en Maps</small></span></button>` : ''}
       </div>
+      <div class="cal-add"><button class="mini-link" data-url="${esc(urlGoogleEvento(e))}">📅 Añadir a Google Calendar</button><button class="mini-link" data-sec="suscribir">📲 Todos en mi calendario</button></div>
       ${editor() ? `<div class="btns2" style="margin-top:12px"><button class="btn sec" data-act="editar-ev">Editar</button><button class="btn sec danger" data-act="borrar-ev">${S.guardando ? 'Borrando…' : S.confirmarBorrar ? '¿Seguro? Toca otra vez' : 'Borrar'}</button></div>` : ''}
       ${e.notas ? `<div class="section-label"><span>Notas</span></div><div class="notes">${esc(e.notas)}</div>` : ''}
       ${bloqueAsistencia(e)}
@@ -5749,13 +5928,13 @@
     const bloq = (S.candado || S.perfil.nombre) ? quienBloqueado() : null;
     if (bloq) {
       main.innerHTML = vistaCandado(bloq);
-      document.querySelector('.tabs').style.display = 'none';
+      document.querySelector('.tabs').style.display = 'none'; badgeChat();
       $('#panel').classList.remove('open');
       return;
     }
     if (!S.perfil.nombre && !S.perfil.inst) {
       main.innerHTML = vistaBienvenida();
-      document.querySelector('.tabs').style.display = 'none';
+      document.querySelector('.tabs').style.display = 'none'; badgeChat();
       return;
     }
     document.querySelector('.tabs').style.display = '';
@@ -5769,6 +5948,7 @@
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.view === (S.view === 'equipo' ? 'banda' : S.view)));
     badgeChat();
     renderPanel();
+    actualizarWidget();
   }
 
   /* ---------- Comprobar si a este móvil le llega todo ---------- */
@@ -6037,6 +6217,9 @@
     if (d.cpcan) { const [f, i] = d.cpcan.split('|'); editorCancionCarpeta(f, +i); return; }
     if (d.carpcopiar) { const f = carpeta(d.carpcopiar); if (f) copiar(`${f.emoji} ${f.nombre}\n` + f.canciones.map((c, i) => `${i + 1}. ${c.t}${c.a ? ' - ' + c.a : ''}${c.tono ? ' (' + c.tono + ')' : ''}`).join('\n')); return; }
     if (d.mas) { accionAnadir(d.mas); return; }
+    if (d.hoymin) { S.hoyMin = +d.hoymin; renderPanel(true); return; }
+    if (d.webcal) { if (/^webcal:\/\//.test(d.webcal)) window.location.href = d.webcal; return; }
+    if (d.copiarTxt) { copiar(d.copiarTxt); return; }
     if (d.recnueva) { editorRec('nueva'); return; }
     if (d.recedit) { editorRec(d.recedit); return; }
     if (d.recdel) { const x = (S.recs || []).find(y => y.id === d.recdel); if (x && confirm(`¿Borrar «${x.titulo}»?`)) { cerrarDetalle(); enviarCol('rec', x.id, 'del', null, 'Recomendación borrada'); } return; }
@@ -6342,10 +6525,26 @@
       }
       case 'plan-empezar': {
         const e = S.detalle && evento(S.detalle.id); if (!e) break;
-        Plan.ev = e.id; clearInterval(Plan.timer); Plan.timer = setInterval(planTick, 500);
+        Plan.ev = e.id; Plan.bloques = null; clearInterval(Plan.timer); Plan.timer = setInterval(planTick, 500);
         try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { Plan.lock = l; }).catch(() => {}); } catch { /* nada */ }
         abrirDetalle('planrun', e.id); planIr(0); break;
       }
+      case 'hoy-empezar': {
+        const r = planHoy(); if (!r.bloques.length) break;
+        Plan.ev = r.e ? r.e.id : null; Plan.bloques = r.bloques.map(b => ({ t: b.t, m: b.m })); clearInterval(Plan.timer); Plan.timer = setInterval(planTick, 500);
+        try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { Plan.lock = l; }).catch(() => {}); } catch { /* nada */ }
+        abrirDetalle('planrun', 'hoy'); planIr(0); break;
+      }
+      case 'hoy-guardar': {
+        const r = planHoy(); if (!r.e || !esAdmin() || S.guardando) break;
+        S.guardando = true; renderPanel(true);
+        enviarRespuesta({ tipo: 'plan', ensayo: claveEv(r.e), detalle: JSON.stringify(r.bloques.map(b => ({ t: b.t, m: b.m }))) })
+          .then(() => toast('Plan guardado: lo verá toda la banda en el ensayo 📋')).catch(e => toast('No se pudo: ' + e.message))
+          .finally(() => { S.guardando = false; renderPanel(true); });
+        break;
+      }
+      case 'ig-guardar': guardarIG((document.getElementById('ig-in') || {}).value || ''); break;
+      case 'ig-quitar': guardarIG(''); break;
       case 'plan-pausa': if (Plan.pausa) { Plan.fin = Date.now() + Plan.pausa; Plan.pausa = 0; } else { Plan.pausa = Math.max(0, Plan.fin - Date.now()); } pintarPlan(); break;
       case 'plan-sig': planIr(Plan.i + 1); break;
       case 'plan-ant': planIr(Plan.i - 1); break;
@@ -6573,5 +6772,6 @@
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('online', () => { render(); if (urlsOK()) cargar(false); });
   window.addEventListener('offline', () => render());
-  window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle };
+  if (isNative) setTimeout(prepararAccionesAvisos, 300);   // pronto, para recoger el botón pulsado si la app estaba cerrada
+  window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle, planHoy, programarAvisos };
 })();
