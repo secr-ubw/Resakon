@@ -6,6 +6,9 @@ on:
   push:
     branches: [main, master]
   workflow_dispatch:
+  # Cada hora se vuelve a publicar para que el calendario (calendario.ics) tenga los últimos ensayos
+  schedule:
+    - cron: '23 * * * *'
 
 permissions:
   contents: read
@@ -36,6 +39,13 @@ jobs:
 
       - name: Comprobar archivos
         run: ls -la "$WWW"
+
+      - name: Calendario para suscribirse (calendario.ics)
+        continue-on-error: true
+        run: |
+          S=.github/scripts/calendario.mjs
+          [ -f "$S" ] || S=resakon-app/.github/scripts/calendario.mjs
+          node "$S" "$WWW"
 
       - uses: actions/configure-pages@v5
 
