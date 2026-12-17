@@ -503,6 +503,32 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
 
+### 🔥 Rachas y liga de la semana
+- La **racha** son los días seguidos apuntando práctica (desde cualquier canción → «Apuntar práctica»). Si llevas racha y hoy aún no has practicado, Cerati sale en Canciones y, en la APK, a las 20:30 te avisa de que está en peligro.
+- **Banda → Ensayar → Práctica**: liga de la semana con podio (se reinicia el lunes), cuánto te falta para adelantar al de arriba y el campeón de la semana pasada.
+
+### 🎙️ Notas de voz
+Dentro de cada canción y de cada ensayo/concierto: **🎙️ Grabar una nota de voz**. Graba, ponle nombre, pulsa «Compartir / subir» (súbela al Drive de la banda, por ejemplo) y pega el enlace: queda para toda la banda con el botón ▶ Escuchar. Si algún día se configura `driveScript` en config.js, se sube sola con «Guardar para la banda».
+
+### 🧑‍🏫 Modo profe
+Dentro de cada canción: si a alguien le cuesta (o la lleva «en proceso») y tú la tienes en «Me la sé», puedes pulsar **«Yo se la enseño»**. Cerati se lo dice a esa persona en su pantalla principal.
+
+### 🗳️ Votación de fechas con ganador
+Cuando Samuel cierra una votación (Banda → Ensayar → Fechas), Cerati anuncia el día ganador en Canciones. Samuel tiene el botón **«📅 Crear el ensayo»**, que abre el formulario con la fecha y la hora ya puestas.
+
+### 🎂 Cumpleaños y aniversario
+El día del cumple, Cerati lo felicita en la pantalla principal con un botón para mandar la felicitación por WhatsApp (y un aviso a las 10:00 en la APK). El día que se cumplan años del primer ensayo también lo celebra (se puede fijar la fecha con `fundacion: 'AAAA-MM-DD'` en config.js; si no, usa el primer ensayo de la hoja).
+
+### 📸 Recuerdos de los conciertos
+En un concierto ya pasado salen sus fotos/vídeos (los de la pestaña Galería con la misma fecha), lo que se tocó y la nota que le puso la banda. En «Próximo concierto» hay una lista de conciertos anteriores. En **Wrapped** está el botón **«📸 Imagen para Instagram»** (formato historia).
+
+### 🦝 Pegatinas y tema de Cerati
+- **Banda → Logros y control → Pegatinas de Cerati Jr.**: 8 pegatinas (¡Ensayo!, Voy, No puedo, ¡Brutal!…). Al tocarlas se comparten como imagen; en WhatsApp se pueden convertir en sticker.
+- **Yo → Apariencia → «Cerati Jr.»**: tema naranja con el mapache en los títulos.
+
+### Ya existían (por si los buscas)
+Modo escenario (dentro de cada concierto), Reto de la semana (ahora lo presenta Cerati), Propuestas de canciones con votación, Equipo y Préstamos (inventario de quién tiene qué), Wrapped y Galería.
+
 ### 🦝 Cerati Jr. avisa por WhatsApp
 En cada ensayo o concierto que no ha pasado: **Cerati Jr. lo avisa por WhatsApp**. El mapache de la banda escribe el mensaje y se abre WhatsApp para elegir el grupo. Tres tipos: **📣 Anunciar** (fecha, hora, sitio, canciones y quién va), **⏳ Recordar a los que faltan** (solo los que no han respondido) y, en conciertos, **🎤 Cuenta atrás** (días, % preparado, canciones flojas, material pendiente y coches). El texto se puede cambiar antes de enviarlo; «🎲 Que lo diga de otra forma» cambia las frases. No es un bot que escriba solo: WhatsApp no deja eso gratis, así que lo envía quien pulsa.
 

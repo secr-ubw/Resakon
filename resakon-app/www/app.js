@@ -372,7 +372,7 @@
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {}, voz = {}, profe = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
@@ -393,9 +393,13 @@
       if (r.tipo === 'prep' && r.ensayo) (prep[r.ensayo] = prep[r.ensayo] || []).push(r);
       if (r.tipo === 'viaje' && r.ensayo) (viaje[r.ensayo] = viaje[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'valora' && r.ensayo) (valora[r.ensayo] = valora[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'voz' && r.ensayo) { const d = leerJSON(r.detalle) || {}; const l = (voz[r.ensayo] = voz[r.ensayo] || []);
+        if (r.respuesta === 'del') { const x = l.find(y => y.k === d.k); if (x && (x.nombre === r.nombre || r.nombre === ADMIN())) x.borrado = true; }
+        else if (d.k && /^https?:\/\//i.test(d.url || '')) l.push({ k: d.k, url: d.url, t: String(d.t || '').slice(0, 60), nombre: r.nombre, ts: r.t }); }
+      if (r.tipo === 'profe' && r.ensayo && r.detalle) (profe[r.ensayo] = profe[r.ensayo] || {})[r.nombre + '|' + r.detalle] = { nombre: r.nombre, alumno: r.detalle, respuesta: r.respuesta };
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora; S.voz = voz; S.profe = profe;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -857,6 +861,8 @@
       case 'evento': { const d = (leerJSON(r.detalle) || {}).ev || {}; const que = `${d.tipo || 'ensayo'} del ${d.fecha || '?'}${d.inicio ? ' a las ' + d.inicio : ''}`.toLowerCase(); return R === 'del' ? 'borró un ensayo del calendario' : R === 'edit' ? `cambió el ${que}` : `añadió al calendario: ${que}`; }
       case 'entradas': return `apuntó ${R} entradas vendidas para ${nombreEvento(r.ensayo)}`;
       case 'prep': { const d = leerJSON(r.detalle) || {}; const q = d.t || String(d.k || '').replace(/-/g, ' '); return ({ add: `añadió «${q}» al material de`, del: `quitó «${q}» del material de`, listo: `marcó como listo «${q}» para`, pendiente: `desmarcó «${q}» para`, llevo: `se apuntó a llevar «${q}» a`, suelto: `dejó de llevar «${q}» a` }[R] || 'cambió el material de') + ' ' + nombreEvento(r.ensayo); }
+      case 'voz': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una nota de voz' : `dejó una nota de voz${d.t ? ' («' + d.t + '»)' : ''} en ${r.ensayo.startsWith('c:') ? ((cancion(r.ensayo.slice(2)) || {}).titulo || 'una canción') : nombreEvento(r.ensayo)}`; }
+      case 'profe': return R === 'si' ? `se ofreció a enseñarle «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}` : `ya no le enseña «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}`;
       case 'valora': return `contó qué tal fue ${nombreEvento(r.ensayo)} (${(CARAS[(parseInt(R, 10) || 3) - 1] || [])[1] || ''})`;
       case 'viaje': { const d = leerJSON(r.detalle) || {}; return (R === 'coche' ? `lleva coche (${d.plazas || '?'} plazas) a` : R === 'con' ? `va con ${d.con || '?'} a` : R === 'necesito' ? 'necesita que le lleven a' : 'va por su cuenta a') + ' ' + nombreEvento(r.ensayo); }
       case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
@@ -1568,6 +1574,7 @@
     return `<h1 class="h-title" style="margin:6px 0 4px">Wrapped ${d.año}</h1>
       <div class="wr-carrusel">${slides.join('')}</div>
       <div class="wr-puntos">${slides.map(() => '<i></i>').join('')}</div>
+      <button class="btn" data-act="wr-img" style="margin-top:12px">📸 Imagen para Instagram</button>
       <p class="hint">Se calcula con lo que habéis apuntado en la app. Cuanto más la uséis, mejor sale. 😉</p>`;
   }
 
@@ -2521,14 +2528,15 @@
   }
   const aBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
   async function driveSubir(archivos, subcarpeta) {
-    const lista = [...archivos];
+    const lista = [...archivos]; let ultimo = null;
     for (let i = 0; i < lista.length; i++) {
       const f = lista[i];
       if (f.size > 30 * 1048576) { toast(`${f.name}: es demasiado grande (máx. 30 MB)`); continue; }
       toast(`Subiendo ${lista.length > 1 ? `${i + 1}/${lista.length} · ` : ''}${f.name}…`);
-      await drivePost({ accion: 'subir', carpeta: subcarpeta ? '' : (S.drive?.actual || ''), subcarpeta: subcarpeta || '', archivo: f.name, tipo: f.type || 'application/octet-stream', datos: await aBase64(f) });
+      ultimo = await drivePost({ accion: 'subir', carpeta: subcarpeta ? '' : (S.drive?.actual || ''), subcarpeta: subcarpeta || '', archivo: f.name, tipo: f.type || 'application/octet-stream', datos: await aBase64(f) });
     }
     toast(lista.length > 1 ? 'Archivos subidos al Drive' : 'Subido al Drive');
+    return ultimo;
   }
   function iconoArchivo(t) { return t.startsWith('image/') ? '🖼️' : t.startsWith('video/') ? '🎬' : t.startsWith('audio/') ? '🎵' : t.includes('pdf') ? '📕' : t.includes('spreadsheet') ? '📊' : t.includes('document') ? '📄' : '📎'; }
   function seccionDrive() {
@@ -2598,6 +2606,7 @@
       cuotas: ['Cuotas', S.cuotaCfg ? (yo && cuotasPendientes(yo).length ? '⚠️ Te falta pagar' : 'Al día') : 'Sin configurar'],
       equipo: ['Equipo', `${conEquipo}/${ms.length} lo han puesto`],
       prestamos: ['Préstamos', prestados ? `${prestados} cosa${prestados > 1 ? 's' : ''} prestada${prestados > 1 ? 's' : ''}` : 'Todo en su sitio'],
+      pegatinas: ['Pegatinas de Cerati Jr.', 'Para mandar al grupo'],
       conc: ['Próximo concierto', (() => { const e = proximoConcierto(); if (!e) return 'Ninguno a la vista'; const p = prepConcierto(e); return `${p.dias === 0 ? '¡Hoy!' : p.dias === 1 ? 'Mañana' : 'En ' + p.dias + ' días'} · ${p.pct}% preparado`; })()],
       salas: ['Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`],
       redes: ['Redes', (porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente') + ' · @' + IG_BANDA()],
@@ -2625,7 +2634,7 @@
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
       ['bolos', 'Conciertos', 'Cuenta atrás, salas, ficha pública, redes y contactos', ['conc', 'salas', 'ficha', 'redes', 'contactos']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
-      ['tu', 'Logros y control', 'Medallas, tu año e historial', ['logros', 'wrapped', 'historial', 'maestro']]
+      ['tu', 'Logros y control', 'Medallas, tu año, pegatinas e historial', ['logros', 'wrapped', 'pegatinas', 'historial', 'maestro']]
     ];
     const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
     // Lo que necesita tu atención ahora
@@ -2670,7 +2679,7 @@
       </div>`;
   }
   // Palabras extra para encontrar cada apartado con el buscador
-  const BUSCA_EXTRA = { conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
+  const BUSCA_EXTRA = { pegatinas: 'stickers pegatinas cerati mapache whatsapp', conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
   function seccionGrupo(g) {
     if (!S._banda) vistaBanda();
     const { A, GRUPOS, ahora } = S._banda;
@@ -2692,7 +2701,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id === 'pegatinas' ? seccionPegatinas() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -2863,6 +2872,7 @@
     const ultimas = (S.practica || []).slice().sort((a, b) => b.t - a.t).slice(0, 12);
     return `<h1 class="h-title" style="margin:6px 0 4px">Práctica</h1>
       <p class="hint" style="margin-top:0">Se apunta desde cada canción («Apuntar práctica»). Semana desde el lunes.</p>
+      ${bloqueLiga()}
       <div class="section-label"><span>Esta semana</span></div>
       <div class="att-list">${semana.map(x => `<div class="att"><span class="att-p">${avatar(x.m.nombre)}<span><b>${esc(x.m.apodo || x.m.nombre)}</b><small>${x.racha ? `🔥 ${x.racha === 1 ? '1 día' : x.racha + ' días seguidos'}` : 'Sin racha'}</small></span></span>
         <span class="att-r" style="min-width:42%"><b>${x.min} min</b><span class="bar" style="width:100%"><i style="width:${x.min / max * 100}%"></i></span></span></div>`).join('')}</div>
@@ -3004,7 +3014,7 @@
     const semanas = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 7 * (i + 1)); return semanaISO(d); }).reverse();
     const ir = r.cancion ? `<button class="btn sec" data-song="${esc(r.cancion)}">Abrir la canción</button>` : r.juego ? `<button class="btn sec" data-juego="${esc(r.juego)}">Ir al juego</button>` : r.leccion ? `<button class="btn sec" data-leccion="${esc(r.leccion)}">Ir a la lección</button>` : r.sec ? `<button class="btn sec" data-sec="${esc(r.sec)}">Ir a ${esc(r.sec === 'practica' ? 'Práctica' : 'Metrónomo')}</button>` : '';
     return `<h1 class="h-title" style="margin:6px 0 4px">Reto de la semana</h1>
-      <p class="hint" style="margin-top:0">Cada lunes sale uno nuevo para toda la banda. ${dias ? `Quedan ${dias} día${dias > 1 ? 's' : ''}.` : 'Último día.'}</p>
+      <div class="cer-mini">${ceratiImg('cer-mini-av')}<p>${hecho ? '¡Reto cumplido! Te has ganado una galleta imaginaria 🍪' : `Este es mi reto de la semana. ${dias ? `Tienes ${dias} día${dias > 1 ? 's' : ''}.` : '¡Hoy es el último día!'} A ver quién lo saca primero 😏`}</p></div>
       <div class="reto ${hecho ? 'ok' : ''}"><span class="reto-e">${r.e}</span><b>${esc(r.t)}</b><p>${esc(r.d)}</p>
         ${pr ? `<div class="bar"><i style="width:${pr[0] / pr[1] * 100}%"></i></div><small>${pr[0]} de ${pr[1]} min</small>` : ''}
         <div class="btns2">${hecho ? '<span class="reto-ok">✓ ¡Cumplido!</span>' : r.auto ? '<span class="reto-auto">Se marca solo</span>' : yo && respuestasOK() ? '<button class="btn" data-act="reto-hecho">¡Hecho!</button>' : ''}${ir}</div></div>
@@ -4929,7 +4939,7 @@
   }
   function seccionConcierto() {
     const e = proximoConcierto();
-    if (!e) return `<h1 class="h-title" style="margin:6px 0 4px">Próximo concierto</h1><p class="empty-state">No hay ningún concierto en el calendario. Cuando Samuel añada uno, aquí saldrá la cuenta atrás y lo que falta por preparar.</p>`;
+    if (!e) return `<h1 class="h-title" style="margin:6px 0 4px">Próximo concierto</h1><p class="empty-state">No hay ningún concierto en el calendario. Cuando Samuel añada uno, aquí saldrá la cuenta atrás y lo que falta por preparar.</p>${bloqueConciertosPasados()}`;
     const p = prepConcierto(e), yo = S.perfil.nombre, puede = respuestasOK() && !!yo;
     const d = toDate(e.fecha, e.inicio);
     const nombres = (l) => l.map(n => esc(apodoDe(n))).join(', ');
@@ -4962,7 +4972,8 @@
       <div class="section-label"><span>🎒 Material</span><small>${p.mHechos}/${p.mat.length} listo</small></div>${material}
       <div class="section-label"><span>🚗 Transporte</span><small>${v.ok}/${v.total} con plan</small></div>
       ${misBotones}${coches}
-      ${v.sinPlan.length ? `<p class="hint">Sin plan todavía: <b>${nombres(v.sinPlan)}</b>.</p>` : v.total ? '<p class="hint">✓ Todos saben cómo van a llegar.</p>' : ''}`;
+      ${v.sinPlan.length ? `<p class="hint">Sin plan todavía: <b>${nombres(v.sinPlan)}</b>.</p>` : v.total ? '<p class="hint">✓ Todos saben cómo van a llegar.</p>' : ''}
+      ${bloqueConciertosPasados()}`;
   }
 
   /* ---------- Cerati Jr. 🦝: el mapache de Resakon escribe el mensaje para el grupo de WhatsApp ---------- */
@@ -5033,8 +5044,18 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 65;
+  const APP_V = 66;
   const NOVEDADES = [
+    { v: 66, fecha: '2026-12-17', titulo: 'Un montón de cosas nuevas', items: [
+      ['🔥', 'Rachas como en Duolingo: si llevas días practicando y hoy aún no, te lo recuerdo (y a las 20:30 te aviso de que tu racha está en peligro).', ''],
+      ['🏆', 'Liga de la semana en «Práctica»: podio, campeón de la semana pasada y cuánto te falta para adelantar al de arriba.', 'practica'],
+      ['🎙️', 'Notas de voz en cada canción y en cada ensayo: grabas el riff o la idea y la dejas para toda la banda.', ''],
+      ['🧑‍🏫', 'Modo profe: si a alguien le cuesta una canción que tú te sabes, puedes ofrecerte a enseñársela (está dentro de cada canción).', ''],
+      ['🗳️', 'Cuando se cierra una votación de fechas, anuncio el día ganador y Samuel lo convierte en ensayo con un toque.', 'fechas'],
+      ['🎂', 'Felicito los cumpleaños (y el aniversario del primer ensayo) y te dejo el mensaje listo para WhatsApp.', ''],
+      ['📸', 'Recuerdos de cada concierto: fotos, lo que se tocó y la nota que le pusisteis. Y en Wrapped, una imagen para Instagram.', 'wrapped'],
+      ['🦝', 'Pegatinas mías para mandar al grupo y un tema nuevo de la app con mi estilo (Yo → Apariencia → «Cerati Jr.»).', 'pegatinas']
+    ] },
     { v: 65, fecha: '2026-12-16', titulo: 'Lo que dice cada uno', items: [
       ['🗣️', 'En el resumen del ensayo ahora sale la opinión de cada uno: su carita, lo que le salió bien, lo que quiere repasar y su comentario. También va en el mensaje de WhatsApp.', '']
     ] },
@@ -5244,6 +5265,202 @@
       <div class="btns2" style="margin-top:12px">${R.vs.length ? `<button class="btn wa" data-cerati="resumen" data-evc="${esc(e.id)}">📣 Mandar al grupo</button>` : ''}
         ${respuestasOK() && yo && fui ? `<button class="btn sec" data-sec="valorar:${esc(e.id)}">${mio ? '✏️ Cambiar mi opinión' : '🦝 Dar mi opinión'}</button>` : ''}</div>
       ${R.repasar.length ? '<button class="row prep-link" data-sec="hoy" style="margin-top:10px"><div class="rt">📋 Ver el plan del próximo ensayo<small>Ya tiene en cuenta lo que hay que repasar</small></div><span>›</span></button>' : ''}`;
+  }
+
+  /* =================== v66 · Tanda de Cerati Jr. =================== */
+  // ---------- Rachas estilo Duolingo y liga semanal ----------
+  const practicoHoy = (n) => (S.practica || []).some(p => p.nombre === n && isoDay(new Date(p.t)) === isoDay(new Date()));
+  function ligaSemana(desdeMs, hastaMs) {
+    return (CFG.miembros || []).map(m => ({ n: m.nombre, min: (S.practica || []).filter(p => p.nombre === m.nombre && p.t >= desdeMs && p.t < hastaMs).reduce((t, p) => t + p.min, 0) })).filter(x => x.min > 0).sort((a, b) => b.min - a.min);
+  }
+  function bloqueLiga() {
+    const ini = inicioSemana(), antes = ini - 7 * DIA;
+    const ahora = ligaSemana(ini, Date.now() + DIA), pasada = ligaSemana(antes, ini);
+    const med = ['🥇', '🥈', '🥉'];
+    const yo = S.perfil.nombre, mia = ahora.findIndex(x => x.n === yo);
+    const frase = !ahora.length ? 'Nadie ha practicado esta semana todavía. ¿Quién abre la liga? 👀'
+      : mia === 0 ? '¡Vas primero en la liga! Que no te pillen 🏃'
+      : mia > 0 ? `Vas ${mia + 1}.º. Te faltan ${ahora[mia - 1].min - ahora[mia].min + 1} min para adelantar a ${apodoDe(ahora[mia - 1].n)} 💪`
+      : `Lidera ${apodoDe(ahora[0].n)} con ${ahora[0].min} min. ¡Apunta algo y entras en la liga!`;
+    return `<div class="section-label"><span>🏆 Liga de la semana</span><small>se reinicia el lunes</small></div>
+      <div class="cer-mini">${ceratiImg('cer-mini-av')}<p>${esc(frase)}</p></div>
+      ${ahora.length ? `<div class="podio">${[1, 0, 2].map(i => ahora[i] ? `<div class="pod p${i + 1}">${avatar(ahora[i].n, i === 0 ? 54 : 44)}<b>${esc(apodoDe(ahora[i].n))}</b><small>${ahora[i].min} min</small><span>${med[i]}</span></div>` : '<div class="pod vacio"></div>').join('')}</div>` : ''}
+      ${pasada.length ? `<p class="hint">👑 Campeón de la semana pasada: <b>${esc(apodoDe(pasada[0].n))}</b> con ${pasada[0].min} min.</p>` : ''}`;
+  }
+  function tarjetaRacha() {
+    const yo = S.perfil.nombre; if (!yo || !respuestasOK()) return '';
+    const n = racha(yo); if (!n || practicoHoy(yo)) return '';
+    return `<div class="cer-asis cer-racha">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🔥 Llevas ${n} día${n > 1 ? 's' : ''} seguido${n > 1 ? 's' : ''} practicando. ¡Hoy aún no! No la pierdas…</p>
+      <small>Apunta aunque sean 10 minutos desde cualquier canción.</small><div class="cer-asis-b"><button class="mini pri" data-view="setlist">🎸 Elegir canción</button><button class="mini" data-sec="practica">Ver la liga</button></div></div></div>`;
+  }
+
+  // ---------- Notas de voz pegadas a una canción o a un ensayo ----------
+  const VozRec = { para: '', ok: false };
+  function notasVozDe(clave) {
+    const v = (S.voz || {})[clave] || [];
+    return v.filter(x => !x.borrado);
+  }
+  function bloqueNotasVoz(clave, que) {
+    const notas = notasVozDe(clave), g = grabando() && VozRec.para === clave, lista = VozRec.para === clave && Rec.url && !grabando();
+    const puede = respuestasOK() && S.perfil.nombre;
+    return `<div class="section-label"><span>🎙️ Notas de voz</span><small>${notas.length || ''}</small></div>
+      ${notas.map(n => `<div class="voz-it">${avatar(n.nombre, 30)}<span class="voz-t"><b>${esc(n.t || 'Nota de voz')}</b><small>${esc(apodoDe(n.nombre))} · ${esc(fmt(new Date(n.ts), { day: 'numeric', month: 'short' }))}</small></span>
+        <button class="mini pri" data-url="${esc(n.url)}">▶ Escuchar</button>${puede && (n.nombre === S.perfil.nombre || esAdmin()) ? `<button class="mini" data-voz-del="${esc(n.k)}" data-voz-c="${esc(clave)}" aria-label="Quitar">✕</button>` : ''}</div>`).join('')}
+      ${puede ? (g ? `<div class="rec on voz-rec"><div class="rec-dot"></div><div id="rec-t" class="rec-t">${fmtDur((Date.now() - Rec.t0) / 1000)}</div><button class="btn rojo" data-act="voz-parar">■ Parar</button></div>`
+        : lista ? `<div class="voz-nueva"><audio controls src="${Rec.url}"></audio>
+            <input id="voz-tit" class="inp" maxlength="60" placeholder="Qué es (p. ej. «Riff del puente»)">
+            ${driveDirecto() ? `<button class="btn" data-act="voz-subir" data-voz-c="${esc(clave)}">⬆ Guardar para la banda</button>`
+              : `<div class="btns2"><button class="btn" data-act="voz-compartir">1. Compartir / subir</button><button class="btn sec" data-act="voz-descartar">Descartar</button></div>
+                 <input id="voz-url" class="inp" style="margin-top:8px" placeholder="2. Pega aquí el enlace (Drive, WhatsApp…)" inputmode="url"><button class="btn sec" style="margin-top:6px" data-act="voz-enlace" data-voz-c="${esc(clave)}">Guardar el enlace</button>
+                 <p class="hint">Súbela a la carpeta del Drive de la banda (o donde quieras) y pega el enlace: así la escucha todo el mundo.</p>`}</div>`
+        : `<button class="btn sec" data-act="voz-grabar" data-voz-c="${esc(clave)}">🎙️ Grabar una nota de voz ${esc(que)}</button>`) : ''}
+      ${!notas.length && !puede ? '<p class="hint">Sin notas de voz.</p>' : ''}`;
+  }
+
+  // ---------- Votación de fechas: Cerati anuncia la ganadora ----------
+  function ganadoraEncuesta(enc) {
+    const disp = (S.disp || {})[enc.id] || {}, ms = CFG.miembros || [];
+    const votos = enc.opciones.map((o, i) => ({ o, i, n: ms.filter(m => String((disp[m.nombre] || {}).detalle || '').split(',').includes(String(i))).length }));
+    const max = Math.max(0, ...votos.map(v => v.n));
+    return max ? votos.filter(v => v.n === max)[0] : null;
+  }
+  function tarjetaFechaGanadora() {
+    const hoy = isoDay(new Date());
+    const enc = encuestas().find(x => x.cerrada && !store.get('encVista', []).includes(x.id));
+    if (!enc) return '';
+    const g = ganadoraEncuesta(enc); if (!g || g.o.fecha < hoy) return '';
+    const yaHay = (S.data.eventos || []).some(e => e.fecha === g.o.fecha);
+    const d = toDate(g.o.fecha);
+    return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗳️ ¡Ya tenemos día! Para «${esc(enc.titulo || 'el ensayo')}» gana el ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${g.o.inicio ? ' a las ' + esc(g.o.inicio) : ''} (${g.n} pueden).</p>
+      <div class="cer-asis-b">${esAdmin() && !yaHay ? `<button class="mini pri" data-act="enc-crear" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
+  }
+
+  // ---------- Cumpleaños y aniversario de la banda ----------
+  function primerEnsayo() { const f = (CFG.fundacion || '').trim() || ((S.data.eventos || []).map(e => e.fecha).sort()[0] || ''); return /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : ''; }
+  function tarjetaFiesta() {
+    const hoy = new Date(), dm = `${hoy.getDate()}/${hoy.getMonth() + 1}`, vistos = store.get('fiestaVista', '');
+    if (vistos === isoDay(hoy)) return '';
+    const cumple = Object.entries(S.cumples || {}).filter(([, d]) => String(d).replace(/^0/, '').replace('/0', '/') === dm).map(([n]) => n);
+    const f = primerEnsayo(); let años = 0;
+    if (f && f.slice(5) === isoDay(hoy).slice(5)) años = hoy.getFullYear() - +f.slice(0, 4);
+    if (!cumple.length && años < 1) return '';
+    const yo = S.perfil.nombre;
+    const txt = cumple.length ? (cumple.includes(yo) ? `🎂 ¡Feliz cumpleaños, ${apodoDe(yo)}! Toda la banda (y un mapache) te desea un año lleno de rock 🤘` : `🎂 ¡Hoy es el cumple de ${cumple.map(apodoDe).join(' y ')}! ¿Le felicitamos?`)
+      : `🎉 ¡Hoy hace ${años} año${años > 1 ? 's' : ''} del primer ensayo de Resakon! Gracias por cada ensayo, banda.`;
+    const msg = cumple.length ? `🦝 *Cerati Jr. al habla*\n\n🎂 ¡Hoy es el cumpleaños de ${cumple.map(apodoDe).join(' y ')}!\nQue cumplas muchos más, con muchos ensayos, conciertos y riffs 🤘\n\n— Cerati Jr. 🦝, mapache oficial de Resakon`
+      : `🦝 *Cerati Jr. al habla*\n\n🎉 ¡Hoy hace ${años} año${años > 1 ? 's' : ''} del primer ensayo de Resakon!\nGracias por cada ensayo, cada canción y cada cable que me he comido. ¡A por muchos más! 🤘\n\n— Cerati Jr. 🦝`;
+    return `<div class="cer-asis cer-fiesta">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>${esc(txt)}</p>
+      <div class="cer-asis-b">${cumple.length && cumple.includes(yo) && cumple.length === 1 ? '' : `<button class="mini pri" data-url="${esc('https://wa.me/?text=' + encodeURIComponent(msg))}">📣 Felicitar por WhatsApp</button>`}<button class="mini" data-act="fiesta-vista">✓ Gracias, Cerati</button></div></div></div>`;
+  }
+
+  // ---------- Modo profe: quien se la sabe ayuda a quien le cuesta ----------
+  function profesDe(cid) {
+    const r = (S.profe || {})[cid] || {};
+    return Object.values(r).filter(x => x.respuesta === 'si').map(x => ({ profe: x.nombre, alumno: x.alumno }));
+  }
+  function bloqueProfe(c) {
+    const yo = S.perfil.nombre; if (!yo || !respuestasOK()) return '';
+    const p = (S.progreso || {})[c.id] || {}, est = (n) => (p[n] || {}).respuesta;
+    const ms = (CFG.miembros || []).map(m => m.nombre);
+    const cuesta = ms.filter(n => n !== yo && (est(n) === 'cuesta' || est(n) === 'proceso'));
+    const pares = profesDe(c.id), mios = pares.filter(x => x.alumno === yo), doy = pares.filter(x => x.profe === yo);
+    const yoSe = est(yo) === 'sabe', yoCuesta = est(yo) === 'cuesta' || est(yo) === 'proceso';
+    const saben = ms.filter(n => n !== yo && est(n) === 'sabe');
+    if (!mios.length && !doy.length && !(yoSe && cuesta.length) && !(yoCuesta && saben.length)) return '';
+    return `<div class="section-label"><span>🧑‍🏫 Modo profe</span></div>
+      ${mios.map(x => `<div class="cer-mini">${ceratiImg('cer-mini-av')}<p><b>${esc(apodoDe(x.profe))}</b> se ofrece a enseñarte esta canción. ¡Quedad un rato antes del ensayo!</p></div>`).join('')}
+      ${doy.map(x => `<div class="voz-it">${avatar(x.alumno, 30)}<span class="voz-t"><b>Le enseñas a ${esc(apodoDe(x.alumno))}</b><small>Gracias, profe 🦝</small></span><button class="mini" data-profe="no" data-alumno="${esc(x.alumno)}" data-pc="${esc(c.id)}">Ya no</button></div>`).join('')}
+      ${yoSe ? cuesta.filter(n => !doy.some(x => x.alumno === n)).map(n => `<div class="voz-it">${avatar(n, 30)}<span class="voz-t"><b>A ${esc(apodoDe(n))} le ${est(n) === 'cuesta' ? 'cuesta' : 'falta un poco'}</b><small>Tú te la sabes</small></span><button class="mini pri" data-profe="si" data-alumno="${esc(n)}" data-pc="${esc(c.id)}">Yo se la enseño</button></div>`).join('') : ''}
+      ${yoCuesta && !mios.length && saben.length ? `<p class="hint">Se la saben: ${saben.map(n => esc(apodoDe(n))).join(', ')}. Cuando alguien se ofrezca a enseñártela, te avisa Cerati.</p>` : ''}`;
+  }
+  function tarjetaProfe() {
+    const yo = S.perfil.nombre; if (!yo) return '';
+    const vistos = store.get('profeVisto', []);
+    for (const [cid, r] of Object.entries(S.profe || {})) for (const x of Object.values(r)) {
+      if (x.respuesta === 'si' && x.alumno === yo && !vistos.includes(cid + '|' + x.nombre)) { const c = cancion(cid); if (!c) continue;
+        return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🧑‍🏫 ¡Buenas noticias! ${esc(apodoDe(x.nombre))} se ofrece a enseñarte «${esc(c.titulo)}».</p>
+          <div class="cer-asis-b"><button class="mini pri" data-song="${esc(cid)}">Ver la canción</button><button class="mini" data-act="profe-visto" data-pv="${esc(cid + '|' + x.nombre)}">✓ Genial</button></div></div></div>`; }
+    }
+    return '';
+  }
+
+  // ---------- Galería de cada concierto ----------
+  function bloqueRecuerdos(e) {
+    if (e.tipo !== 'concierto' || finEvento(e) > new Date()) return '';
+    const fotos = (S.galeria || []).filter(g => g.fecha === e.fecha);
+    const a = actaDe(e), ids = a && a.canciones && a.canciones.length ? a.canciones : e.canciones;
+    const R = resumenDe(e);
+    return `<div class="section-label"><span>📸 Recuerdos del concierto</span></div>
+      ${fotos.length ? fotos.map(g => linkBtn(g.url, g.titulo || cap1(g.tipo || 'foto'), dominio(g.url), g.tipo && g.tipo.startsWith('vid') ? 'play' : 'music')).join('') : '<p class="hint">Aún no hay fotos de este concierto. Se añaden en la hoja (pestaña Galería) con la fecha del concierto, o en el Drive de la banda.</p>'}
+      ${ids.length ? `<div class="recuerdo-set"><b>🎵 Se tocó</b><ol>${ids.map(cancion).filter(Boolean).map(c => `<li>${esc(c.titulo)}</li>`).join('')}</ol></div>` : ''}
+      ${R.vs.length ? `<p class="hint">🦝 La banda le puso un ${R.media.toFixed(1).replace('.', ',')}/5 (${(CARAS[Math.round(R.media) - 1] || [])[1] || ''}).</p>` : ''}`;
+  }
+  function bloqueConciertosPasados() {
+    const hoy = isoDay(new Date());
+    const l = (S.data.eventos || []).filter(e => e.tipo === 'concierto' && e.fecha < hoy).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    if (!l.length) return '';
+    return `<div class="section-label"><span>📸 Conciertos anteriores</span><small>${l.length}</small></div>
+      ${l.slice(0, 10).map(e => `<button class="row" data-ev="${esc(e.id)}"><div class="rt">${esc(e.lugar || 'Concierto')}<small>${esc(cap1(fmt(toDate(e.fecha), { day: 'numeric', month: 'long', year: 'numeric' })))} · ${(S.galeria || []).filter(g => g.fecha === e.fecha).length} fotos/vídeos</small></div><span>›</span></button>`).join('')}`;
+  }
+
+  // ---------- Pegatinas de Cerati Jr. ----------
+  const PEGATINAS = [['¡ENSAYO!', '#1f4fff'], ['VOY 🤘', '#0f9d58'], ['NO PUEDO 🥲', '#d93025'], ['¡BRUTAL!', '#f29900'], ['AFINA ANTES', '#7b3fe4'], ['ME LA SÉ', '#00a8ff'], ['¿QUIÉN TIENE EL CABLE?', '#444'], ['¡CONCIERTO!', '#e8336d']];
+  function seccionPegatinas() {
+    return `<h1 class="h-title" style="margin:6px 0 4px">Pegatinas de Cerati Jr.</h1>
+      <div class="cer-mini">${ceratiImg('cer-mini-av')}<p>Tócame y me mandas al grupo. En WhatsApp, abre la imagen y pulsa «Crear sticker» (o usa una app de stickers) para tenerme siempre a mano.</p></div>
+      <div class="pegatinas">${PEGATINAS.map((p, i) => `<button class="pegatina" data-peg="${i}"><canvas width="256" height="256" data-pegc="${i}"></canvas></button>`).join('')}</div>`;
+  }
+  function dibujarPegatina(cv, i, tam) {
+    const [txt, col] = PEGATINAS[i], ctx = cv.getContext('2d'), W = cv.width;
+    const img = document.querySelector('img.cer-cache') || Object.assign(new Image(), { src: 'img/cerati.png' });
+    const pinta = () => {
+      ctx.clearRect(0, 0, W, W);
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = W * .03; ctx.drawImage(img, W * .12, W * .02, W * .76, W * .76); ctx.restore();
+      ctx.font = `900 ${Math.round(W * (txt.length > 14 ? .075 : txt.length > 9 ? .1 : .13))}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = Math.min(W * .94, ctx.measureText(txt).width + W * .1), y = W * .84;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect((W - tw) / 2 - 6, y - W * .09 - 6, tw + 12, W * .18 + 12, W * .07) : ctx.rect((W - tw) / 2 - 6, y - W * .09 - 6, tw + 12, W * .18 + 12); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect ? ctx.roundRect((W - tw) / 2, y - W * .09, tw, W * .18, W * .06) : ctx.rect((W - tw) / 2, y - W * .09, tw, W * .18); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, W / 2, y + 1, W * .9);
+    };
+    if (img.complete && img.naturalWidth) pinta(); else img.onload = pinta;
+  }
+  function pintarPegatinas() { document.querySelectorAll('canvas[data-pegc]').forEach(cv => dibujarPegatina(cv, +cv.dataset.pegc)); }
+  async function compartirPegatina(i) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 512; dibujarPegatina(cv, i);
+    await new Promise(r => setTimeout(r, 150));
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    const nombre = `cerati-jr-${i + 1}.png`;
+    const FS = plugin('Filesystem'), SH = plugin('Share');
+    if (FS && SH) { const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); }); const w = await FS.writeFile({ path: nombre, data: b64, directory: 'CACHE' }); await SH.share({ title: 'Cerati Jr.', files: [w.uri], dialogTitle: 'Mandar a Cerati Jr.' }); return; }
+    const file = new File([blob], nombre, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Cerati Jr.' }); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ---------- Wrapped: imagen para Instagram ----------
+  async function imagenWrapped() {
+    const d = datosWrapped(), cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1920;
+    const x = cv.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 1080, 1920); g.addColorStop(0, '#0a1a6b'); g.addColorStop(.55, '#1f4fff'); g.addColorStop(1, '#00a8ff');
+    x.fillStyle = g; x.fillRect(0, 0, 1080, 1920);
+    const img = new Image(); img.src = 'img/cerati.png'; await new Promise(r => { img.onload = r; img.onerror = r; });
+    x.fillStyle = '#fff'; x.textAlign = 'center';
+    x.font = '900 92px system-ui, sans-serif'; x.fillText('RESAKON', 540, 210);
+    x.font = '800 64px system-ui, sans-serif'; x.fillText(`WRAPPED ${d.año}`, 540, 300);
+    if (img.naturalWidth) x.drawImage(img, 340, 360, 400, 400);
+    const h = (m) => m >= 60 ? `${Math.floor(m / 60)} h` : `${m} min`;
+    const filas = [['🎸', `${d.ensayos}`, 'ensayos'], ['🎤', `${d.conciertos.length}`, d.conciertos.length === 1 ? 'concierto' : 'conciertos'], ['🔥', h(d.minTot), 'practicando en casa'], ['✅', `${d.sabeTot}`, 'veces «Me la sé»'], ['🏅', `${d.medallas}`, 'medallas']];
+    filas.forEach(([e, n, t], i) => { const y = 880 + i * 165; x.fillStyle = 'rgba(255,255,255,.14)'; x.beginPath(); x.roundRect ? x.roundRect(120, y, 840, 135, 34) : x.rect(120, y, 840, 135); x.fill();
+      x.fillStyle = '#fff'; x.textAlign = 'left'; x.font = '70px system-ui'; x.fillText(e, 160, y + 92); x.font = '900 72px system-ui, sans-serif'; x.fillText(n, 270, y + 94); const w = x.measureText(n).width; x.font = '600 42px system-ui, sans-serif'; x.fillText(t, 290 + w, y + 90); });
+    x.textAlign = 'center'; x.font = '700 44px system-ui, sans-serif';
+    if (d.top && d.top[1]) x.fillText(`La que más os sabéis: ${d.top[0].titulo}`.slice(0, 44), 540, 1740);
+    x.font = '600 36px system-ui, sans-serif'; x.fillText(`@${IG_BANDA()} · con Cerati Jr. 🦝`, 540, 1830);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    const nombre = `resakon-wrapped-${d.año}.png`, FS = plugin('Filesystem'), SH = plugin('Share');
+    if (FS && SH) { const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); }); const w = await FS.writeFile({ path: nombre, data: b64, directory: 'CACHE' }); await SH.share({ title: 'Resakon Wrapped', files: [w.uri], dialogTitle: 'Compartir en Instagram' }); return; }
+    const file = new File([blob], nombre, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Resakon Wrapped' }); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
   }
 
   /* ---------- Sin conexión: lo que se apunta se guarda en el móvil y se envía al volver la red ---------- */
@@ -5529,7 +5746,7 @@
 
   function detalleFormulario(det) {
     const e = det.id ? evento(det.id) : null;
-    const base = e || { fecha: det.fecha || isoDay(new Date()), inicio: '18:00', fin: '20:00', tipoLabel: 'Ensayo', lugar: (S.data.eventos.filter(x => x.tipo !== 'concierto').slice(-1)[0] || {}).lugar || '', canciones: [], notas: '' };
+    const base = e || { fecha: det.fecha || isoDay(new Date()), inicio: det.inicio || '18:00', fin: det.fin || '20:00', tipoLabel: 'Ensayo', lugar: (S.data.eventos.filter(x => x.tipo !== 'concierto').slice(-1)[0] || {}).lugar || '', canciones: [], notas: '' };
     const sel = new Set(base.canciones);
     return `<div class="panel-inner">
       <button class="back" data-act="close">${svg('back')} Cancelar</button>
@@ -5723,6 +5940,11 @@
       { const ce = proximoConcierto(); if (ce) { const p = prepConcierto(ce);
         for (const n of [7, 3]) { const at = toDate(ce.fecha); at.setDate(at.getDate() - n); at.setHours(hv, mv || 0, 0, 0);
           if (at > ahora) { const [tt, bb] = avisoCerati('concierto', ce, { dias: n, pct: p.pct, flojas: p.can.flojas.length }); lista.push({ id: hashId(ce.id + 'c' + n), title: tt, body: bb, largeIcon: 'cerati', schedule: { at, allowWhileIdle: true }, extra: { sec: 'conc' } }); } } } }
+      // Racha en peligro (como Duo): hoy a las 20:30 si aún no has practicado
+      { const n = racha(S.perfil.nombre); const at = new Date(); at.setHours(20, 30, 0, 0);
+        if (n && !practicoHoy(S.perfil.nombre) && at > ahora) lista.push({ id: hashId('cerati-racha'), title: `🦝 ¡Tu racha de ${n} día${n > 1 ? 's' : ''} está en peligro! 🔥`, body: 'Apunta aunque sean 10 minutos de práctica antes de medianoche. Yo te espero aquí.', largeIcon: 'cerati', schedule: { at, allowWhileIdle: true }, extra: { sec: 'practica' } }); }
+      // Cumpleaños (a las 10:00)
+      cumples().filter(x => x.dias <= 30).forEach(x => { const at = new Date(x.fecha); at.setHours(10, 0, 0, 0); if (at > ahora) lista.push({ id: hashId('cumplehoy' + x.nombre + isoDay(x.fecha)), title: x.nombre === S.perfil.nombre ? '🦝 ¡Feliz cumpleaños! 🎂' : `🦝 ¡Hoy es el cumple de ${apodoDe(x.nombre)}! 🎂`, body: x.nombre === S.perfil.nombre ? 'Toda la banda (y un mapache) te desea un año lleno de rock 🤘' : 'Entra en la app y felicítale por WhatsApp con un toque.', largeIcon: 'cerati', schedule: { at, allowWhileIdle: true } }); });
       // Como Duo: si pasan 4 días sin abrir la app, Cerati Jr. te echa de menos (se reprograma cada vez que la abres)
       { const at = new Date(); at.setDate(at.getDate() + 4); at.setHours(19, 0, 0, 0); const [tt, bb] = avisoCerati('practica'); lista.push({ id: hashId('cerati-echa-de-menos'), title: tt, body: bb, largeIcon: 'cerati', schedule: { at, allowWhileIdle: true } }); }
       for (const c of cumples().filter(x => x.dias <= 60)) {
@@ -5890,7 +6112,7 @@
     const avisosArriba = (S.avisos || []).filter(a => a.fijado || (a.fecha && (Date.now() - toDate(a.fecha)) < 10 * 86400000)).slice(0, 2);
     html += bannerVersion();
     if (avisosArriba.length) html += avisosArriba.map(tarjetaAviso).join('');
-    const cumpleCerca = cumples().filter(c => c.dias <= 1);
+    const cumpleCerca = cumples().filter(c => c.dias === 1);   // el de hoy lo felicita Cerati Jr. en su tarjeta
     if (cumpleCerca.length) html += cumpleCerca.map(c => `<div class="aviso">🎂 ${c.dias === 0 ? '¡Hoy' : 'Mañana'} es el cumple de <b>${esc(apodoDe(c.nombre))}</b>${c.dias === 0 ? '!' : ''}</div>`).join('');
 
     if (prox) {
@@ -5910,7 +6132,7 @@
       html += `<div class="next"><div class="kicker">Calendario</div><div class="when">Sin ensayos a la vista</div><div class="meta">Cuando Samuel añada uno aparecerá aquí.</div></div>`;
     }
 
-    html += tarjetaCeratiValora() || tarjetaCeratiAsis();
+    html += tarjetaFiesta() || tarjetaFechaGanadora() || tarjetaProfe() || tarjetaCeratiValora() || tarjetaCeratiAsis() || tarjetaRacha();
     html += tarjetaConcierto();
     html += `<div class="seg can-seg" role="tablist"><button class="${S.cvista !== 'carpetas' ? 'on' : ''}" data-cvista="setlist" role="tab">🎵 Setlist</button><button class="${S.cvista === 'carpetas' ? 'on' : ''}" data-cvista="carpetas" role="tab">📁 Repertorio</button></div>`;
     if (S.cvista === 'carpetas') return html + vistaRepertorio();
@@ -6173,6 +6395,8 @@
       ${bloqueMisNotas(c)}
       ${bloqueProgreso(c)}
       ${bloquePractica(c)}
+      ${bloqueProfe(c)}
+      ${bloqueNotasVoz('c:' + c.id, 'de esta canción')}
       ${bloqueLetra(c)}
       ${bloqueMetronomo(c.id, c.bpm)}
 
@@ -6228,8 +6452,10 @@
       ${bloqueActa(e)}
       ${gig && proximoConcierto() === e ? `<button class="row prep-link" data-sec="conc"><div class="rt">🎤 Preparación del concierto · ${prepConcierto(e).pct}%<small>Canciones flojas, material y quién lleva a quién</small></div><span>›</span></button>` : ''}
       ${finEvento(e) <= new Date() ? `<button class="cerati-btn" data-sec="resumen:${esc(e.id)}"><img src="img/cerati.png" alt=""><span><b>Resumen de Cerati Jr.</b><small>${(() => { const n = valoracionesDe(e).length; return n ? `${n} opini${n === 1 ? 'ón' : 'ones'} · qué salió bien y qué repasar` : 'Cuéntale qué tal fue y lo resume para la banda'; })()}</small></span><span class="chev">›</span></button>` : ''}
+      ${bloqueRecuerdos(e)}
       ${bloqueTareas(e)}
       ${bloqueChecklist(e)}
+      ${bloqueNotasVoz(claveEv(e), e.tipo === 'concierto' ? 'del concierto' : 'del ensayo')}
       ${bloqueComentarios('e:' + claveEv(e))}
       <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.setlistApp ? 'ordenado desde la app · ' : ''}${e.cancionesTexto.length || ''}</small></div>
       ${esAdmin() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
@@ -6271,6 +6497,7 @@
   // Estilos completos: cambian letra, fondo, iconos, color y la forma de las tarjetas a la vez
   const ESTILOS = {
     normal: { n: 'Resakon', e: '⚡', letra: 'resakon', patron: 'ninguno', iconos: 'degradado', color: 'resakon' },
+    cerati: { n: 'Cerati Jr.', e: '🦝', letra: 'redonda', patron: 'notas', iconos: 'pegatina', color: 'resakon', tema: 'noche' },
     comic: { n: 'Cómic', e: '💥', letra: 'mano', patron: 'trama', iconos: 'pegatina', color: 'resakon', tema: 'claro' },
     indie: { n: 'Indie', e: '🎞️', letra: 'maquina', patron: 'papel', iconos: 'contorno', color: 'arena', tema: 'claro' },
     anime: { n: 'Anime', e: '🌸', letra: 'fina', patron: 'sakura', iconos: 'degradado', color: 'lavanda', tema: 'claro' },
@@ -6534,6 +6761,10 @@
   window.addEventListener('error', (ev) => { if (Date.now() - avisadoError > 30000 && ev.message && !/Script error|ResizeObserver/.test(ev.message)) { avisadoError = Date.now(); console.warn(ev.message); } });
 
   function renderPanel() {
+    renderPanel0();
+    if (document.querySelector('canvas[data-pegc]')) pintarPegatinas();
+  }
+  function renderPanel0() {
     const p = $('#panel');
     const det = S.detalle;
     let html = '';
@@ -6679,10 +6910,23 @@
       const c = S.detalle && cancion(S.detalle.id); if (!c || S.guardando) return;
       S.guardando = true;
       enviarRespuesta({ tipo: 'practica', ensayo: c.id, respuesta: d.prac })
-        .then(() => { toast(`Apuntados ${d.prac} min de ${c.titulo} 💪`); if (window.ARTE) ARTE.confeti(60); }).catch(err => toast('No se pudo apuntar: ' + err.message))
+        .then(() => { const n = racha(S.perfil.nombre); toast(`Apuntados ${d.prac} min de ${c.titulo} 💪${n > 1 ? ` · 🔥 racha de ${n} días` : ''}`); if (window.ARTE) ARTE.confeti(60); setTimeout(() => programarAvisos(), 500); }).catch(err => toast('No se pudo apuntar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
     }
+    if (d.vozDel) {
+      if (!confirm('¿Quitar esta nota de voz?')) return;
+      enviarCol('voz', d.vozC, 'del', { k: d.vozDel }, 'Nota de voz quitada'); return;
+    }
+    if (d.profe) {
+      const c = cancion(d.pc); if (!c || S.guardando) return;
+      S.guardando = true;
+      enviarRespuesta({ tipo: 'profe', ensayo: c.id, respuesta: d.profe, detalle: d.alumno })
+        .then(() => toast(d.profe === 'si' ? `🧑‍🏫 ¡Gracias, profe! Cerati se lo dice a ${apodoDe(d.alumno)}` : 'Vale, quitado'))
+        .catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
+      return;
+    }
+    if (d.peg) { compartirPegatina(+d.peg).catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo compartir: ' + err.message); }); return; }
     if (d.vcara) {
       const e = evento(d.vev); if (!e) return;
       if (!S.valoraBorr || S.valoraBorr.id !== e.id) { S.valoraBorr = null; abrirDetalle('seccion', 'valorar:' + e.id); }
@@ -7243,6 +7487,41 @@
           .catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
         break;
       }
+      case 'voz-grabar': {
+        if (grabando()) { toast('Ya estás grabando'); break; }
+        VozRec.para = d.vozC;
+        grabarEmpezar().then(() => { const pn = document.getElementById('panel'); pn.dataset.key = ''; renderPanel(); })
+          .catch(err => { VozRec.para = ''; toast(err.name === 'NotAllowedError' ? 'Necesito permiso para usar el micro' : 'No se pudo grabar: ' + err.message); });
+        break;
+      }
+      case 'voz-parar': grabarParar(); break;
+      case 'voz-descartar': VozRec.para = ''; if (Rec.url) URL.revokeObjectURL(Rec.url); Rec.url = ''; Rec.blob = null; { const pn = document.getElementById('panel'); pn.dataset.key = ''; } renderPanel(); break;
+      case 'voz-compartir': compartirGrabacion().catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo compartir: ' + err.message); }); break;
+      case 'voz-enlace': {
+        const u = ((document.getElementById('voz-url') || {}).value || '').trim(), t = ((document.getElementById('voz-tit') || {}).value || '').trim();
+        if (!/^https?:\/\//i.test(u)) { toast('Pega un enlace que empiece por https://'); break; }
+        enviarCol('voz', d.vozC, 'add', { k: 'v' + Date.now().toString(36), url: u.slice(0, 400), t }, '🎙️ Nota de voz guardada para la banda');
+        VozRec.para = ''; Rec.url = ''; Rec.blob = null; break;
+      }
+      case 'voz-subir': {
+        if (!Rec.blob) break;
+        const t = ((document.getElementById('voz-tit') || {}).value || '').trim(), clave = d.vozC;
+        const f = new File([Rec.blob], nombreGrabacion().replace('ensayo', 'nota'), { type: Rec.blob.type });
+        driveSubir([f], 'Notas de voz').then(r => {
+          const u = r && (r.url || (r.id ? 'https://drive.google.com/file/d/' + r.id + '/view' : '')) || ('https://drive.google.com/drive/folders/' + idDrive());
+          enviarCol('voz', clave, 'add', { k: 'v' + Date.now().toString(36), url: u, t }, '🎙️ Nota de voz guardada para la banda'); VozRec.para = ''; Rec.url = ''; Rec.blob = null;
+        }).catch(e => toast('No se pudo subir: ' + e.message));
+        break;
+      }
+      case 'enc-crear': {
+        const enc = encuestas().find(x => x.id === d.enc), g = enc && ganadoraEncuesta(enc);
+        if (g) { const l = store.get('encVista', []); l.push(enc.id); store.set('encVista', l.slice(-30)); S.view = 'calendario'; store.set('view', S.view); S.detalle = null; S.pila = []; render(); abrirDetalle('form', { fecha: g.o.fecha, inicio: g.o.inicio, fin: g.o.fin }); }
+        break;
+      }
+      case 'enc-visto': { const l = store.get('encVista', []); l.push(d.enc); store.set('encVista', l.slice(-30)); render(); break; }
+      case 'fiesta-vista': store.set('fiestaVista', isoDay(new Date())); render(); break;
+      case 'profe-visto': { const l = store.get('profeVisto', []); l.push(d.pv); store.set('profeVisto', l.slice(-60)); render(); break; }
+      case 'wr-img': imagenWrapped().catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo crear la imagen: ' + err.message); }); break;
       case 'nov-sig': if (S.nov && S.nov.i < S.nov.pasos.length - 1) { S.nov.i++; pintarNovedad(); } break;
       case 'nov-atras': if (S.nov && S.nov.i > 0) { S.nov.i--; pintarNovedad(); } break;
       case 'nov-cerrar': cerrarNovedades(); if (window.ARTE) ARTE.sonido('acorde'); break;

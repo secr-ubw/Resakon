@@ -32,6 +32,7 @@
     wrapped: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1.5S10 8 12 8zM12 8c2-4 6-4 6-1.5S14 8 12 8z"/>',
     acordes: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M13 3v18M5 8h14M5 13h14"/><circle cx="9" cy="10.5" r="1.4" fill="currentColor"/><circle cx="13" cy="15.5" r="1.4" fill="currentColor"/>',
     hoy: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V2.8h6V4"/><path d="M10 10.5v5l4-2.5z"/>',
+    pegatinas: '<path d="M5 4h10l4 4v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M15 4v4h4"/><circle cx="9" cy="11" r="1"/><circle cx="14" cy="11" r="1"/><path d="M8.5 15c1.8 1.4 4.2 1.4 6 0"/>',
     conc: '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v4M8.5 21h7"/>',
     recs: '<path d="M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.4 7.2 17.9l.9-5.4-3.9-3.8 5.4-.8z"/><path d="M17 21v-4.5l3-.8V20"/><circle cx="16" cy="21" r="1"/>',
     ideas: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
@@ -50,7 +51,7 @@
     entrada: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="1.5 2"/>',
     camara: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>'
   };
-  const EMOJI = { conc: '🎤', hoy: '📋', recs: '⭐', ideas: '💡', acordes: '🎸', reto: '🏁', escuela: '🎓', transporte: '🔁', chat: '💬', equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
+  const EMOJI = { pegatinas: '🦝', conc: '🎤', hoy: '📋', recs: '⭐', ideas: '💡', acordes: '🎸', reto: '🏁', escuela: '🎓', transporte: '🔁', chat: '💬', equipo: '🎛️', progreso: '✅', votos: '🗳️', caja: '💰', fechas: '🗓️', salas: '🏟️', practica: '🔥', estadisticas: '📊', ensayadas: '🔁', logros: '🏅', galeria: '🖼️', drive: '📁', ficha: '🪪', avisos: '📢', afinador: '🎚️', grabadora: '🎙️', metronomo: '⏱️', historial: '🕓', maestro: '🛡️', cuotas: '💶', prestamos: '🤝', redes: '📱', contactos: '📇', semana: '📋', wrapped: '🎁', juegos: '🎮', pistas: '🎚️' };
   // sinEmoji: para las muestras del selector, que siempre dibujan el icono de línea
   const ico = (n, sinEmoji) => (!sinEmoji && document.documentElement.dataset.iconos === 'emoji')
     ? `<span class="ico-e" aria-hidden="true">${EMOJI[n] || '🎵'}</span>`
@@ -365,7 +366,7 @@
     fechas: ['calendario', 'Elegid el mejor día'], salas: ['salas', 'Sitios donde tocar'],
     practica: ['practica', 'Lo que practica cada uno'], estadisticas: ['estadisticas', 'Quién viene a los ensayos'],
     grabadora: ['grabadora', 'Graba y comparte'], afinador: ['afinador', 'Toca una cuerda'],
-    conc: ['salas', 'La cuenta atrás y lo que falta'], novedades: ['logros', 'Lo nuevo, contado por Cerati Jr.'], hoy: ['practica', 'El plan del próximo ensayo'], suscribir: ['calendario', 'Ensayos y conciertos en tu móvil'],
+    conc: ['salas', 'La cuenta atrás y lo que falta'], novedades: ['logros', 'Lo nuevo, contado por Cerati Jr.'], pegatinas: ['logros', 'Para mandar al grupo'], hoy: ['practica', 'El plan del próximo ensayo'], suscribir: ['calendario', 'Ensayos y conciertos en tu móvil'],
     historial: ['historial', 'Quién ha cambiado qué y cuándo'], semana: ['calendario', 'Lo que viene y lo pendiente'], juegos: ['logros', 'Practicar jugando'], wrapped: ['logros', 'Vuestro año en números'],
     cuotas: ['caja', 'Quién está al día'], prestamos: ['prestamos', 'Quién tiene qué'],
     redes: ['redes', 'Qué se sube, cuándo y quién'], contactos: ['ficha', 'Gente útil para la banda'], maestro: ['maestro', 'Solo para Samuel'], metronomo: ['practica', 'Marca el ritmo']
