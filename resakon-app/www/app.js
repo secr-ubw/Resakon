@@ -726,7 +726,19 @@
     });
   }
   async function firmaMaestra(estado) {
-    const admin = ADMIN(), adm = estado || (S.claves || {})[admin];
+    const admin = ADMIN();
+    if (!estado) {
+      // Cada firma es un eslabón de una cadena: si este móvil no ha visto la última firma (hecha en otro
+      // móvil u ordenador), firmaría con un eslabón viejo y los demás la rechazarían. Por eso se actualiza antes.
+      if (!navigator.onLine) throw new Error('Sin conexión: los cambios firmados necesitan internet para no cruzarse con otro móvil');
+      if (urlsOK() && !(S.origen === 'sheets' && S.actualizado && Date.now() - S.actualizado < 15000)) {
+        toast('🔐 Comprobando la última firma…');
+        const t0 = Date.now();
+        while (S.cargando && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 150));
+        try { await cargar(false); } catch { /* se sigue con lo que hay */ }
+      }
+    }
+    const adm = estado || (S.claves || {})[admin];
     if (!adm || !adm.v) throw new Error(`${admin} todavía no ha creado su contraseña`);
     if (esperaIntentos(admin)) throw new Error(`Demasiados intentos. Espera ${textoEspera(esperaIntentos(admin))}`);
     const pw = await pedirMaestra();
