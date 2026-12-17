@@ -418,10 +418,10 @@
     if (!todo.nombre) throw new Error('Elige quién eres en la pestaña Yo');
     const body = new URLSearchParams();
     for (const [k, v] of Object.entries(todo)) if (f.campos[k]) body.append(f.campos[k], v);
-    let cola = !navigator.onLine;
-    if (!cola) { try { await postFormulario(f, body); } catch (err) { if (esFalloRed(err)) cola = true; else throw err; } }
+    let cola = false, errCola = '';
+    try { await postFormulario(f, body); } catch (err) { if (esFalloRed(err)) { cola = true; errCola = String(err && err.message || err); } else throw err; }
     const loc = store.get('misRespuestas', []);
-    loc.push({ ...todo, t: Date.now(), ult: Date.now(), env: cola ? 0 : 1, ...(cola ? { cola: 1 } : {}) });
+    loc.push({ ...todo, t: Date.now(), ult: Date.now(), env: cola ? 0 : 1, ...(cola ? { cola: 1, intentos: 1, err: errCola.slice(0, 120) } : {}) });
     store.set('misRespuestas', loc.filter((l, i) => l.cola || i >= loc.length - 150));
     if (cola) { colaAviso = Date.now(); setTimeout(() => { if (colaAviso) toast('📴 Sin red: guardado en el móvil, se enviará al volver la conexión'); colaAviso = 0; }, 700); }
     procesarRespuestas();
@@ -5469,19 +5469,20 @@
   let vaciando = false;
   async function vaciarCola() {
     const f = formCfg();
-    if (!f || vaciando || !navigator.onLine || !enCola()) return 0;
-    vaciando = true; let ok = 0; const hechos = [];
+    if (!f || vaciando || !enCola()) return 0;
+    vaciando = true; let ok = 0; const hechos = []; let fallo = '';
     try {
       for (const l of store.get('misRespuestas', []).filter(x => x.cola)) {
         const body = new URLSearchParams();
         for (const k of ['nombre', 'tipo', 'ensayo', 'respuesta', 'detalle']) if (f.campos[k]) body.append(f.campos[k], l[k] ?? '');
         try { await postFormulario(f, body); ok++; hechos.push(l); }
-        catch (err) { if (esFalloRed(err)) break; hechos.push(l); }     // si Google lo rechaza, lo reintenta el reenvío normal
+        catch (err) { if (esFalloRed(err)) { fallo = String(err && err.message || err).slice(0, 120) || 'sin conexión'; break; } hechos.push(l); }     // si Google lo rechaza, lo reintenta el reenvío normal
       }
     } finally {
       // Se vuelve a leer por si mientras tanto se apuntó algo más
       const loc = store.get('misRespuestas', []), ahora = Date.now();
-      hechos.forEach(h => { const x = loc.find(y => y.cola && y.t === h.t && firmaResp(y) === firmaResp(h)); if (x) { delete x.cola; x.env = 1; x.t = ahora; x.ult = ahora; } });
+      hechos.forEach(h => { const x = loc.find(y => y.cola && y.t === h.t && firmaResp(y) === firmaResp(h)); if (x) { delete x.cola; delete x.err; delete x.intentos; x.env = 1; x.t = ahora; x.ult = ahora; } });
+      if (fallo) loc.filter(y => y.cola).forEach(y => { y.intentos = (y.intentos || 0) + 1; y.err = fallo; });
       store.set('misRespuestas', loc); vaciando = false;
     }
     if (ok) { toast(`📶 Conexión recuperada: enviado${ok > 1 ? 's' : ''} ${ok} cambio${ok > 1 ? 's' : ''} que apuntaste sin red`); procesarRespuestas(); render(); }
@@ -6111,6 +6112,7 @@
 
     const avisosArriba = (S.avisos || []).filter(a => a.fijado || (a.fecha && (Date.now() - toDate(a.fecha)) < 10 * 86400000)).slice(0, 2);
     html += bannerVersion();
+    html += avisoCola();
     if (avisosArriba.length) html += avisosArriba.map(tarjetaAviso).join('');
     const cumpleCerca = cumples().filter(c => c.dias === 1);   // el de hoy lo felicita Cerati Jr. en su tarjeta
     if (cumpleCerca.length) html += cumpleCerca.map(c => `<div class="aviso">🎂 ${c.dias === 0 ? '¡Hoy' : 'Mañana'} es el cumple de <b>${esc(apodoDe(c.nombre))}</b>${c.dias === 0 ? '!' : ''}</div>`).join('');
@@ -6233,6 +6235,8 @@
   const miembroInner = (mb) => `${S.fotos && S.fotos[mb.nombre] ? `<div style="display:flex;justify-content:center;margin-bottom:6px">${avatar(mb.nombre, 44)}</div>` : ''}<b>${esc(mb.apodo || mb.nombre)}</b>${mb.apodo ? `<small>${esc(mb.nombre)}</small>` : ''}<small class="rol">${esc(mb.rol || INSTR_BY_ID[mb.inst]?.label || '')}</small>`;
 
   /* ---------- Pestaña «Yo»: resumen arriba y los ajustes en subpantallas ---------- */
+  const avisoCola = () => (() => { const c = store.get('misRespuestas', []).filter(l => l.cola); if (!c.length || Date.now() - Math.min(...c.map(l => l.t)) < 3 * 60000) return '';
+        return `<div class="row aviso-cola" style="display:block"><div class="rt">⚠️ ${c.length} cambio${c.length > 1 ? 's' : ''} tuyo${c.length > 1 ? 's' : ''} sin enviar (${esc([...new Set(c.map(l => ({ asistencia: 'asistencia', progreso: 'canciones', practica: 'práctica' }[l.tipo] || l.tipo)))].join(', '))})<small>Solo los ves tú: el resto de la banda todavía no. ${c[0].err ? 'Error: ' + esc(c[0].err) + '. ' : ''}Cerati lo reintenta cada minuto.</small></div><button class="btn" style="margin-top:10px" data-act="reenviar">Enviar ahora</button></div>`; })();
   function partesYo() {
     const miembros = (CFG.miembros || []).map(mb => `
       <button class="member ${S.perfil.nombre === mb.nombre ? 'on' : ''}" data-member="${esc(mb.nombre)}">
@@ -6299,6 +6303,7 @@
       <div class="row"><div class="rt">🔒 Tu perfil tiene contraseña<small>Te la pide al entrar desde otro móvil o si la cambias en otro sitio</small></div><button class="btn sec" style="width:auto;padding:8px 12px" data-act="cambiar-clave">Cambiar</button></div>` : ''; })()}
 `,
       datos: `      ${S.ultimoError ? `<div class="row" style="display:block"><div class="rt">Último problema al actualizar<small style="color:#d93025;word-break:break-word">${esc(S.ultimoError)}</small></div></div>` : ''}
+      ${avisoCola()}
       ${(() => { const n = pendientes().length; return n ? `<div class="row" style="display:block"><div class="rt">⚠️ ${n} cambio${n > 1 ? 's' : ''} tuyo${n > 1 ? 's' : ''} aún no ha${n > 1 ? 'n' : ''} llegado a la hoja<small>El resto de la banda no los ve todavía. La app los reenvía sola, pero puedes hacerlo ya.</small></div><button class="btn" style="margin-top:10px" data-act="reenviar">Reenviar ahora</button></div>` : ''; })()}
       <div class="row"><div class="rt">Origen<small>${esc(origen)}${S.actualizado ? ' · ' + esc(new Date(S.actualizado).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small></div></div>
       <button class="btn" data-act="refresh">${S.cargando ? 'Actualizando…' : 'Actualizar canciones y ensayos'}</button>
@@ -6702,6 +6707,7 @@
       linea(!rotas.length, rotas.length ? `${rotas.length} cambio${rotas.length > 1 ? 's' : ''} de ${esc(ADMIN())} que este móvil no puede comprobar` : `Los cambios firmados de ${esc(ADMIN())} se leen bien`, rotas.length ? rotas.slice(0, 4).map(r => esc(describir(r))).join('<br>') : ''),
       ...(esAdmin() ? [linea(!rotasHoja.length, rotasHoja.length ? `En los móviles de los demás fallan ${rotasHoja.length} cambio${rotasHoja.length > 1 ? 's' : ''} tuyo${rotasHoja.length > 1 ? 's' : ''}` : 'Los demás móviles ven todos tus cambios firmados', rotasHoja.length ? 'Más abajo puedes volver a firmarlos en orden con tu contraseña maestra.' : '')] : []),
       linea(!pend.length, pend.length ? `${pend.length} cosa${pend.length > 1 ? 's' : ''} tuya${pend.length > 1 ? 's' : ''} sin llegar a la hoja` : 'Todo lo que has enviado ha llegado a la hoja', pend.length ? 'Se reenvían solas al actualizar con conexión.' : ''),
+      ...(() => { const c = store.get('misRespuestas', []).filter(l => l.cola); return c.length ? [linea(false, `${c.length} cambio${c.length > 1 ? 's' : ''} guardado${c.length > 1 ? 's' : ''} en este móvil sin poder enviar`, `${c.map(l => l.tipo + (l.ensayo ? ' ' + l.ensayo : '') + (l.respuesta ? ' → ' + l.respuesta : '')).slice(0, 6).map(esc).join(' · ')}. Intentos: ${Math.max(...c.map(l => l.intentos || 1))}.${c[0].err ? ' Error: ' + esc(c[0].err) : ''} ${navigator.onLine ? 'El móvil dice que hay conexión.' : 'El móvil dice que NO hay conexión.'}`)] : []; })(),
       ...(isNative && S.miBuild ? [linea(true, `Versión de la app: ${esc(String(S.miBuild))}`, '')] : [])
     ];
     return `<h1 class="h-title" style="margin:6px 0 4px">Comprobar mi app</h1>
@@ -7207,7 +7213,11 @@
       case 't-deco': S.decoracion = S.decoracion === false; store.set('decoracion', S.decoracion); aplicarTema(); render(); break;
       case 'solo-mio': S.soloMio = !S.soloMio; store.set('soloMio', S.soloMio); render(); toast(S.soloMio ? 'Solo lo de tu instrumento' : 'Todo el material'); break;
       case 'hist-mas': S.histMax = (S.histMax || 80) + 100; renderPanel(true); break;
-      case 'reenviar': reenviarPendientes(true).finally(() => render()); break;
+      case 'reenviar': {
+        const antes = enCola();
+        vaciarCola().catch(() => 0).then(n => { const quedan = enCola(); if (antes && quedan) { const l = store.get('misRespuestas', []).find(x => x.cola); toast('No se pudo enviar' + (l && l.err ? ': ' + l.err : '') + '. Prueba con wifi o datos y vuelve a intentarlo'); } return reenviarPendientes(true); }).finally(() => render());
+        break;
+      }
       case 'editar-equipo': abrirDetalle('equipo', 'mio'); break;
       case 'armar-setlist': { const e = S.detalle && evento(S.detalle.id); if (e) abrirEditorSetlist(e); break; }
       case 'guardar-setlist': {
@@ -7613,7 +7623,7 @@
   // Ganchos para pruebas
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('online', () => { render(); vaciarCola().catch(() => {}).finally(() => { if (urlsOK()) cargar(false); }); });
-  setInterval(() => { if (navigator.onLine && enCola()) vaciarCola().catch(() => {}); }, 60000);
+  setInterval(() => { if (enCola()) vaciarCola().catch(() => {}).finally(() => render()); }, 60000);
   window.addEventListener('offline', () => render());
   if (isNative) setTimeout(prepararAccionesAvisos, 300);   // pronto, para recoger el botón pulsado si la app estaba cerrada
   window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle, planHoy, programarAvisos };
