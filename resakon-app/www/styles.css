@@ -2050,3 +2050,36 @@ body.con-chat-fab .main { padding-bottom: calc(var(--tabs-h) + var(--safe-bottom
 .v-op-c small { font-size: 10px; font-weight: 700; color: var(--muted); margin-top: 2px; }
 .v-op p { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px; margin: 8px 0 0; font-size: 14px; line-height: 1.4; }
 .v-op-t { font-style: italic; }
+
+/* ---------- v66 · Tanda de Cerati Jr. ---------- */
+.cer-mini { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: center; margin: 6px 0 10px; padding: 10px 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.cer-mini p { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 600; }
+.cer-mini-av { width: 44px; height: 44px; object-fit: contain; }
+.cer-racha { background: linear-gradient(135deg, rgba(255, 120, 0, .18), transparent 75%), var(--bg-2); border-color: rgba(255, 120, 0, .5); }
+.cer-fiesta { background: linear-gradient(135deg, rgba(232, 51, 109, .16), rgba(255, 200, 0, .1) 60%, transparent), var(--bg-2); border-color: rgba(232, 51, 109, .45); }
+.podio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 8px; margin: 8px 0; }
+.pod { display: grid; justify-items: center; gap: 3px; padding: 10px 4px 8px; border-radius: 14px 14px 6px 6px; background: var(--bg-2); border: 1px solid var(--line); text-align: center; position: relative; }
+.pod.p1 { padding-top: 16px; padding-bottom: 22px; border-color: #f2b600; background: linear-gradient(180deg, rgba(242, 182, 0, .2), var(--bg-2)); }
+.pod.p2 { padding-bottom: 14px; }
+.pod b { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod small { color: var(--muted); font-size: 12px; font-weight: 700; }
+.pod span { font-size: 22px; line-height: 1; }
+.pod.vacio { visibility: hidden; }
+.voz-it { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 6px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.voz-t b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voz-t small { display: block; color: var(--muted); font-size: 12px; }
+.voz-nueva { display: grid; gap: 8px; padding: 12px; border-radius: 14px; border: 1px dashed var(--accent); }
+.voz-nueva audio { width: 100%; }
+.voz-rec { margin-top: 4px; }
+.recuerdo-set { margin: 10px 0; padding: 12px 14px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.recuerdo-set ol { margin: 6px 0 0; padding-left: 22px; font-size: 14px; line-height: 1.6; }
+.pegatinas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.pegatina { padding: 8px; border-radius: 18px; background: repeating-conic-gradient(var(--bg-2) 0 25%, var(--bg-3) 0 50%) 0 0 / 20px 20px; border: 1px solid var(--line); }
+.pegatina canvas { width: 100%; height: auto; display: block; }
+.pegatina:active { transform: scale(.96); }
+/* Tema Cerati Jr. */
+.es-cerati { background: radial-gradient(circle at 50% 38%, #3a3f55 0 30%, transparent 31%), linear-gradient(160deg, #1b2244, #0a1a6b); color: #fff; }
+:root[data-estilo="cerati"] { --accent: #ff8a3d; --accent-soft: rgba(255, 138, 61, .14); --gig: #ffb347; }
+:root[data-estilo="cerati"] .h-title::before { content: ""; display: inline-block; width: 1.25em; height: 1.25em; margin-right: .3em; vertical-align: -.25em; background: url("img/cerati.png") center / contain no-repeat; }
+:root[data-estilo="cerati"] :is(.next, .grupo, .rapido, .row, .event, .tile) { border-radius: 18px !important; }
+:root[data-estilo="cerati"] .tab.on, :root[data-estilo="cerati"] .tab[aria-selected="true"] { color: var(--accent); }
