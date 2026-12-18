@@ -5332,7 +5332,7 @@
     const yaHay = (S.data.eventos || []).some(e => e.fecha === g.o.fecha);
     const d = toDate(g.o.fecha);
     return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗳️ ¡Ya tenemos día! Para «${esc(enc.titulo || 'el ensayo')}» gana el ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${g.o.inicio ? ' a las ' + esc(g.o.inicio) : ''} (${g.n} pueden).</p>
-      <div class="cer-asis-b">${esAdmin() && !yaHay ? `<button class="mini pri" data-act="enc-crear" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
+      <div class="cer-asis-b">${esAdmin() && !yaHay ? `<button class="mini pri" data-act="enc-ensayo" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
   }
 
   // ---------- Cumpleaños y aniversario de la banda ----------
@@ -7523,7 +7523,7 @@
         }).catch(e => toast('No se pudo subir: ' + e.message));
         break;
       }
-      case 'enc-crear': {
+      case 'enc-ensayo': {
         const enc = encuestas().find(x => x.id === d.enc), g = enc && ganadoraEncuesta(enc);
         if (g) { const l = store.get('encVista', []); l.push(enc.id); store.set('encVista', l.slice(-30)); S.view = 'calendario'; store.set('view', S.view); S.detalle = null; S.pila = []; render(); abrirDetalle('form', { fecha: g.o.fecha, inicio: g.o.inicio, fin: g.o.fin }); }
         break;
