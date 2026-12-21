@@ -6,9 +6,9 @@ on:
   push:
     branches: [main, master]
   workflow_dispatch:
-  # Cada hora se vuelve a publicar para que el calendario (calendario.ics) tenga los últimos ensayos
+  # Se vuelve a publicar varias veces al día para que calendario.ics tenga los últimos ensayos (GitHub se salta muchas de estas citas)
   schedule:
-    - cron: '23 * * * *'
+    - cron: '13,43 * * * *'
 
 permissions:
   contents: read

@@ -465,9 +465,9 @@ Un plan automático para el próximo ensayo: empieza por lo que **menos se sabe 
 
 ### 📲 Calendario en tu móvil (Calendario → «Ponlo en el calendario de tu móvil»)
 Cada uno se suscribe una vez y los ensayos y conciertos salen en el calendario normal del móvil, con aviso 2 horas antes.
-- **iPhone/iPad/Mac**: botón 🍎 → se abre Calendario → «Suscribirse». Se actualiza cada hora.
+- **iPhone/iPad/Mac**: botón 🍎 → se abre Calendario → «Suscribirse». Los cambios pueden tardar unas horas.
 - **Android (Google Calendar)**: botón 📅 → «Añadir». Google tarda en actualizar (a veces hasta un día). Si no deja, desde calendar.google.com → Otros calendarios → ＋ → Desde URL.
-- El archivo `calendario.ics` lo genera GitHub **cada hora** con la misma lógica que la app (ensayos de la hoja + lo que cambia Samuel desde la app, con firma). Dirección: `https://secr-ubw.github.io/Resakon/calendario.ics`.
+- El archivo `calendario.ics` lo genera GitHub **varias veces al día** (cada 2–8 horas, y siempre que se sube una versión) con la misma lógica que la app (ensayos de la hoja + lo que cambia Samuel desde la app, con firma). Dirección: `https://secr-ubw.github.io/Resakon/calendario.ics`.
 - Ojo: GitHub para las tareas programadas si el repositorio pasa 60 días sin ningún commit; con subir cualquier cambio vuelve a funcionar.
 
 ### 📅 Directo en el calendario del móvil (Android, APK)
