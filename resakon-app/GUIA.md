@@ -503,6 +503,12 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
 
+### 🧠 Lo personal también se guarda en la hoja
+- Tu **tema, colores, letra, tamaño y foto de fondo** (en pequeño) se guardan también en la hoja: si entras desde otro móvil, borras datos o usas **navegación privada**, la app los recupera sola al entrar («🦝 He recuperado tu personalización»).
+- **Chat**: lo que lees en un sitio cuenta como leído en todos; y si escribes en el chat, todo lo anterior cuenta como leído.
+- **Novedades y pregunta de la semana**: Cerati recuerda (también en la hoja) qué te ha enseñado ya, así que no lo repite.
+- Aun así, lo más cómodo en iPhone es **no** usar navegación privada: Safari normal → Compartir → «Añadir a pantalla de inicio».
+
 ### 🗓️ «¿Qué días te viene bien?» (cada lunes)
 - El lunes (o el primer día de la semana que abras la app) Cerati pregunta qué días puedes ensayar esa semana: para cada día tocas **Mañana** (10–13 h), **Tarde** (17–20 h) o **Noche** (20–23 h). También está «Esta semana no puedo». En la APK, además, llega un aviso el lunes a las 9:30.
 - Si pulsas «Ahora no», te queda una tarjeta en Canciones para responder luego.
