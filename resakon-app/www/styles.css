@@ -2122,3 +2122,18 @@ button.lnk { min-height: 36px; }
 .sd-c { display: grid; place-items: center; height: 34px; border-radius: 10px; font-weight: 800; background: color-mix(in srgb, var(--accent) calc(var(--p) * 100%), var(--bg-2)); color: var(--text); border: 1px solid var(--line); }
 #panel .section-label { scroll-margin-top: 64px; }
 .sd-f.pasada { opacity: .3; border-style: dashed; }
+
+/* ---------- v69 · Orden de canciones ---------- */
+.orden-barra { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 8px 0 10px; margin-bottom: 6px; box-shadow: 0 8px 12px -12px rgba(0, 0, 0, .5); }
+.orden-barra p { margin: 0 0 8px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.gcan.orden .gcan-it { display: grid; align-items: center; grid-template-columns: 34px 34px minmax(0, 1fr) auto auto; transition: background .15s, transform .15s; }
+.gcan-asa { display: grid; place-items: center; width: 34px; height: 44px; font-size: 22px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.gcan.orden button.gcan-n { background: none; border: 1px dashed var(--line); border-radius: 10px; height: 34px; color: var(--text); font-weight: 800; }
+.gcan-it.movida { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
+.gcan-it.arrastrando { transform: scale(1.02); box-shadow: 0 10px 24px rgba(0, 0, 0, .35); opacity: .95; }
+body:has(.gcan-it.arrastrando) { user-select: none; -webkit-user-select: none; }
+/* «No lo sé»: cuatro botones en 2×2 */
+.rsvp:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.chip.nose { background: rgba(120, 120, 140, .16); color: var(--muted); border-color: transparent; font-weight: 700; }
+.rsvp button.on.nose { background: rgba(120, 120, 140, .22); border-color: #8a8aa0; color: var(--text); }
+.cer-asis-b:has(> :nth-child(4)) .mini { flex: 1 1 calc(50% - 6px); }

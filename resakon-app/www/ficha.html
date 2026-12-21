@@ -117,13 +117,23 @@
       const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], cancionOps = [], validas = new Set();
       const ok = (r) => validas.add(claveFila(r));
       let cuotaCfg = null, cierreGlobal = 0;
-      const admin = ADMIN();
+      const admin = ADMIN(), roles = {};
       let falloFirma = false;
       const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
         const adm = claves[admin];
         if (!d || !adm || !adm.v || !d.a || !d.av) return false;
         if (sha256(d.a) !== adm.v) { falloFirma = true; return false; }
         claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
+      };
+      // Coordinadores: Samuel les da el rango (firmado) y ellos firman con SU contraseña, en su propia cadena
+      const esGestor = (n) => n === admin || roles[n] === 'coord';
+      const firmaDe = (n, d) => {
+        if (n === admin) return firmaAdmin(d);
+        if (roles[n] !== 'coord') return false;
+        const c = claves[n];
+        if (!d || !c || !c.v || !d.a || !d.av) return false;
+        if (sha256(d.a) !== c.v) { falloFirma = true; return false; }
+        claves[n] = { n: c.n + 1, v: d.av, t: c.t }; return true;
       };
       const cuerpo = (r) => {
         if (!r.nombre) return;
@@ -142,12 +152,15 @@
         } else if (r.tipo === 'sesiones' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (d && firmaAdmin(d)) { ok(r); cierreGlobal = Math.max(cierreGlobal, Number(d.desde) || r.t); }
-        } else if (r.tipo === 'evento' && r.nombre === admin) {
+        } else if (r.tipo === 'rol' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
-          if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
-        } else if (r.tipo === 'cancionapp' && r.nombre === admin) {
+          if (r.ensayo && r.ensayo !== admin && firmaAdmin(d)) { ok(r); if (r.respuesta === 'coord') roles[r.ensayo] = 'coord'; else delete roles[r.ensayo]; }
+        } else if (r.tipo === 'evento' && esGestor(r.nombre)) {
           const d = leerJSON(r.detalle);
-          if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
+          if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+        } else if (r.tipo === 'cancionapp' && esGestor(r.nombre)) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
         } else if (r.tipo === 'miembro' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
@@ -174,9 +187,9 @@
       };
       for (const r of todas) {
         if (!probar(r)) { aparcadas.push(r); continue; }
-        if (aparcadas.length && r.nombre === admin) desaparcar();
+        if (aparcadas.length && esGestor(r.nombre)) desaparcar();
       }
-      return { aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+      return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
     }
     function aplicarMiembros(base, ops) {
       const lista = base.map(m => ({ ...m }));

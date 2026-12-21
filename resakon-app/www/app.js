@@ -368,7 +368,7 @@
     const reparadas = new Set([...filas, ...locales0].filter(r => seg.validas.has(claveFila(r))).map(r => (leerJSON(r.detalle) || {}).rep).filter(Boolean));
     S.firmasRotas = seg.aparcadas.filter(r => !reparadas.has(claveFila(r)));
     S.reparadas = reparadas;
-    S.claves = seg.claves; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas; S.cuotaCfg = seg.cuotaCfg; S.cierreGlobal = seg.cierreGlobal;
+    S.claves = seg.claves; S.roles = seg.roles || {}; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas; S.cuotaCfg = seg.cuotaCfg; S.cierreGlobal = seg.cierreGlobal;
     const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
@@ -530,13 +530,23 @@
     const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], cancionOps = [], validas = new Set();
     const ok = (r) => validas.add(claveFila(r));
     let cuotaCfg = null, cierreGlobal = 0;
-    const admin = ADMIN();
+    const admin = ADMIN(), roles = {};
     let falloFirma = false;
     const firmaAdmin = (d) => {   // comprueba la prueba maestra y avanza la cadena de Samuel
       const adm = claves[admin];
       if (!d || !adm || !adm.v || !d.a || !d.av) return false;
       if (sha256(d.a) !== adm.v) { falloFirma = true; return false; }
       claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
+    };
+    // Coordinadores: Samuel les da el rango (firmado) y ellos firman con SU contraseña, en su propia cadena
+    const esGestor = (n) => n === admin || roles[n] === 'coord';
+    const firmaDe = (n, d) => {
+      if (n === admin) return firmaAdmin(d);
+      if (roles[n] !== 'coord') return false;
+      const c = claves[n];
+      if (!d || !c || !c.v || !d.a || !d.av) return false;
+      if (sha256(d.a) !== c.v) { falloFirma = true; return false; }
+      claves[n] = { n: c.n + 1, v: d.av, t: c.t }; return true;
     };
     const cuerpo = (r) => {
       if (!r.nombre) return;
@@ -555,12 +565,15 @@
       } else if (r.tipo === 'sesiones' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (d && firmaAdmin(d)) { ok(r); cierreGlobal = Math.max(cierreGlobal, Number(d.desde) || r.t); }
-      } else if (r.tipo === 'evento' && r.nombre === admin) {
+      } else if (r.tipo === 'rol' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
-        if (r.ensayo && firmaAdmin(d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
-      } else if (r.tipo === 'cancionapp' && r.nombre === admin) {
+        if (r.ensayo && r.ensayo !== admin && firmaAdmin(d)) { ok(r); if (r.respuesta === 'coord') roles[r.ensayo] = 'coord'; else delete roles[r.ensayo]; }
+      } else if (r.tipo === 'evento' && esGestor(r.nombre)) {
         const d = leerJSON(r.detalle);
-        if (r.ensayo && firmaAdmin(d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
+        if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+      } else if (r.tipo === 'cancionapp' && esGestor(r.nombre)) {
+        const d = leerJSON(r.detalle);
+        if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
       } else if (r.tipo === 'miembro' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
@@ -587,9 +600,9 @@
     };
     for (const r of todas) {
       if (!probar(r)) { aparcadas.push(r); continue; }
-      if (aparcadas.length && r.nombre === admin) desaparcar();
+      if (aparcadas.length && esGestor(r.nombre)) desaparcar();
     }
-    return { aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+    return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
   }
   // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
   function aplicarMiembros(base, ops) {
@@ -708,7 +721,7 @@
       const mb = (CFG.miembros || []).find(x => x.nombre === nombre);
       if (S.perfil.nombre !== nombre) { S.perfil.nombre = nombre; if (mb) S.perfil.inst = mb.inst; guardarPerfil(); }
       setSesion(nombre, v);
-      if (nombre === ADMIN()) S.adminPw = pw;            // solo en memoria, hasta cerrar la app
+      if (nombre === ADMIN() || esCoord(nombre)) { if (nombre === ADMIN()) S.adminPw = pw; recordarPw(nombre, pw); }   // se recuerda 15 min para firmar
       const primera = S.candado && !S.yaEntro; S.candado = null; S.yaEntro = true;
       if (primera) programarAvisos(true);
       toast(`Hola, ${mb ? (mb.apodo || mb.nombre) : nombre}`);
@@ -716,14 +729,31 @@
     finally { S.guardando = false; render(); }
   }
 
-  /* Pide (una vez por sesión) la contraseña maestra y prepara la firma de una acción */
-  function pedirMaestra() {
+  /* La contraseña para firmar se recuerda 15 minutos en este móvil (aunque cierres la app) */
+  const MIN_FIRMA = 15;
+  const pwGuardada = (quien) => {
+    if ((S.pwFirma || {})[quien] && S.pwFirma[quien].hasta > Date.now()) return S.pwFirma[quien].pw;
+    const g = store.get('firmaTmp', null);
+    if (g && g.q === quien && g.hasta > Date.now() && g.k) { try { const pw = decodeURIComponent(escape(atob(g.k))).split('').map((ch, i) => String.fromCharCode(ch.charCodeAt(0) ^ (g.s.charCodeAt(i % g.s.length)))).join(''); return pw; } catch { return null; } }
+    return null;
+  };
+  function recordarPw(quien, pw) {
+    const hasta = (S.pwFirma && S.pwFirma[quien] && S.pwFirma[quien].hasta > Date.now()) ? S.pwFirma[quien].hasta : Date.now() + MIN_FIRMA * 60000;
+    (S.pwFirma = S.pwFirma || {})[quien] = { pw, hasta };
+    const sal = Math.random().toString(36).slice(2, 12);
+    const x = pw.split('').map((ch, i) => String.fromCharCode(ch.charCodeAt(0) ^ sal.charCodeAt(i % sal.length))).join('');
+    store.set('firmaTmp', { q: quien, k: btoa(unescape(encodeURIComponent(x))), s: sal, hasta });
+  }
+  function olvidarPw() { S.pwFirma = {}; S.adminPw = null; store.set('firmaTmp', null); }
+  /* Pide la contraseña (como mucho una vez cada 15 min) y prepara la firma de una acción */
+  function pedirMaestra(quien) {
+    quien = quien || ADMIN();
     return new Promise((res, rej) => {
-      if (S.adminPw) return res(S.adminPw);
+      const g = pwGuardada(quien); if (g) return res(g);
       const m = document.getElementById('modal');
       m.innerHTML = `<div class="modal-in">
-        <div class="eq-head"><b style="text-transform:none;font-size:22px">Contraseña maestra</b><button class="mini" data-act="cerrar-modal">✕</button></div>
-        <p class="hint" style="margin:0 0 10px">Es la contraseña de ${esc(ADMIN())}. Solo se pide una vez mientras la app esté abierta.</p>
+        <div class="eq-head"><b style="text-transform:none;font-size:22px">${quien === ADMIN() ? 'Contraseña maestra' : 'Tu contraseña'}</b><button class="mini" data-act="cerrar-modal">✕</button></div>
+        <p class="hint" style="margin:0 0 10px">${quien === ADMIN() ? 'Es la contraseña de ' + esc(ADMIN()) + '.' : 'Como coordinador, tus cambios se firman con tu contraseña.'} No te la vuelvo a pedir en ${MIN_FIRMA} minutos en este móvil.</p>
         <form id="maestra-form"><input id="maestra-pw" class="inp" type="password" autocomplete="current-password" placeholder="Contraseña">
         <button class="btn" type="submit" style="margin-top:10px">Confirmar</button></form></div>`;
       m.classList.add('open');
@@ -735,8 +765,11 @@
       f.addEventListener('submit', (e) => { e.preventDefault(); obs.disconnect(); cerrar(); res(inp.value); });
     });
   }
-  async function firmaMaestra(estado) {
-    const admin = ADMIN();
+  // Firma de quien gestiona: Samuel con la maestra, o un coordinador con la suya
+  const esCoord = (n) => !!n && n !== ADMIN() && (S.roles || {})[n] === 'coord';
+  const firmaGestor = () => firmaMaestra(null, esAdmin() ? ADMIN() : S.perfil.nombre);
+  async function firmaMaestra(estado, quien) {
+    const admin = quien || ADMIN();
     if (!estado) {
       // Cada firma es un eslabón de una cadena: si este móvil no ha visto la última firma (hecha en otro
       // móvil u ordenador), firmaría con un eslabón viejo y los demás la rechazarían. Por eso se actualiza antes.
@@ -748,15 +781,36 @@
         try { await cargar(false); } catch { /* se sigue con lo que hay */ }
       }
     }
+    if (admin !== ADMIN() && !esCoord(admin)) throw new Error('No tienes permiso para este cambio');
+    // Si acabas de firmar algo, se espera a que ese eslabón esté apuntado: dos firmas a la vez se romperían
+    if (!estado && S.firmaPend && S.firmaPend.q === admin) {
+      const t0 = Date.now();
+      while (((S.claves || {})[admin] || {}).n < S.firmaPend.n && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 150));
+      S.firmaPend = null;
+    }
     const adm = estado || (S.claves || {})[admin];
     if (!adm || !adm.v) throw new Error(`${admin} todavía no ha creado su contraseña`);
     if (esperaIntentos(admin)) throw new Error(`Demasiados intentos. Espera ${textoEspera(esperaIntentos(admin))}`);
-    const pw = await pedirMaestra();
+    const pw = await pedirMaestra(admin);
     const a = await pruebaClave(pw, admin, adm.n);
-    if (sha256(a) !== adm.v) { S.adminPw = null; apuntarFallo(admin); throw new Error('Contraseña maestra incorrecta'); }
+    if (sha256(a) !== adm.v) { olvidarPw(); apuntarFallo(admin); throw new Error(admin === ADMIN() ? 'Contraseña maestra incorrecta' : 'Contraseña incorrecta'); }
     limpiarFallos(admin);
-    S.adminPw = pw;
+    if (admin === ADMIN()) S.adminPw = pw;
+    recordarPw(admin, pw);
+    if (!estado) S.firmaPend = { q: admin, n: adm.n + 1, t: Date.now() };
     return { a, av: sha256(await pruebaClave(pw, admin, adm.n + 1)) };
+  }
+  async function guardarRol(nombre, on) {
+    if (!esAdmin() || S.guardando) return;
+    if (!confirm(on ? `¿Hacer coordinador a ${apodoDe(nombre)}? Podrá cambiar el calendario, las canciones y las carpetas.` : `¿Quitar el rango de coordinador a ${apodoDe(nombre)}?`)) return;
+    try {
+      const f = await firmaMaestra(); S.guardando = true;
+      setSesion(ADMIN(), f.av, true);
+      await enviarRespuesta({ tipo: 'rol', ensayo: nombre, respuesta: on ? 'coord' : 'quitar', detalle: JSON.stringify(f) });
+      procesarRespuestas();
+      toast(on ? `⭐ ${apodoDe(nombre)} ya es coordinador` : `${apodoDe(nombre)} ya no es coordinador`);
+    } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
+    S.guardando = false; renderPanel(); render();
   }
   async function quitarClave(nombre) {
     if (!confirm(`¿Quitar la contraseña de ${nombre}? La próxima vez que abra la app tendrá que crear una nueva.`)) return;
@@ -869,6 +923,7 @@
       case 'prep': { const d = leerJSON(r.detalle) || {}; const q = d.t || String(d.k || '').replace(/-/g, ' '); return ({ add: `añadió «${q}» al material de`, del: `quitó «${q}» del material de`, listo: `marcó como listo «${q}» para`, pendiente: `desmarcó «${q}» para`, llevo: `se apuntó a llevar «${q}» a`, suelto: `dejó de llevar «${q}» a` }[R] || 'cambió el material de') + ' ' + nombreEvento(r.ensayo); }
       case 'voz': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una nota de voz' : `dejó una nota de voz${d.t ? ' («' + d.t + '»)' : ''} en ${r.ensayo.startsWith('c:') ? ((cancion(r.ensayo.slice(2)) || {}).titulo || 'una canción') : nombreEvento(r.ensayo)}`; }
       case 'profe': return R === 'si' ? `se ofreció a enseñarle «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}` : `ya no le enseña «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}`;
+      case 'rol': return R === 'coord' ? `hizo coordinador a ${r.ensayo}` : `quitó el rango de coordinador a ${r.ensayo}`;
       case 'semdisp': return R === 'no' ? 'dijo que esta semana no puede ensayar' : `dijo qué días le viene bien ensayar (${String(r.detalle || '').split(',').filter(Boolean).length} franjas)`;
       case 'valora': return `contó qué tal fue ${nombreEvento(r.ensayo)} (${(CARAS[(parseInt(R, 10) || 3) - 1] || [])[1] || ''})`;
       case 'viaje': { const d = leerJSON(r.detalle) || {}; return (R === 'coche' ? `lleva coche (${d.plazas || '?'} plazas) a` : R === 'con' ? `va con ${d.con || '?'} a` : R === 'necesito' ? 'necesita que le lleven a' : 'va por su cuenta a') + ' ' + nombreEvento(r.ensayo); }
@@ -971,6 +1026,10 @@
     const ed = S.mbEdit && ms.find(m => m.nombre === S.mbEdit);
     const form = S.mbEdit !== undefined && S.mbEdit !== null;
     return `<h1 class="h-title" style="margin:6px 0 4px">Control maestro</h1>
+      <div class="section-label"><span>⭐ Coordinadores</span><small>un nivel por debajo de ti</small></div>
+      <p class="hint" style="margin-top:0">Pueden crear, cambiar y borrar ensayos y conciertos, y gestionar las canciones y carpetas. No pueden tocar miembros, contraseñas, la caja ni dar rangos. Firman con su propia contraseña y todo queda en el Historial (y lo puedes anular).</p>
+      ${ms.filter(m => m.nombre !== ADMIN()).map(m => { const on = esCoord(m.nombre), cv = (cl[m.nombre] || {}).v; return `<div class="row">${avatar(m.nombre, 32)}<div class="rt">${esc(apodoDe(m.nombre))}<small>${on ? '⭐ Coordinador' : 'Miembro'}${cv ? '' : ' · aún sin contraseña'}</small></div>
+        <button class="switch ${on ? 'on' : ''}" data-rol="${esc(m.nombre)}" ${!on && !cv ? 'disabled' : ''} aria-label="Coordinador: ${esc(m.nombre)}"></button></div>`; }).join('')}
       <div class="section-label"><span>Miembros de la banda</span><small>${ms.length}</small></div>
       ${ms.map(m => `<div class="row">${avatar(m.nombre, 36)}
         <div class="rt">${esc(m.nombre)}${m.apodo ? ` <small style="display:inline">(${esc(m.apodo)})</small>` : ''}<small>${esc(m.rol || '')}${m.inst ? ' · ' + esc((INSTR.find(i => i.id === m.inst) || {}).label || m.inst) : ''}</small></div>
@@ -1012,6 +1071,7 @@
   const ESTADOS = {
     si:    { label: 'Voy',        chip: 'ok',   icon: '✓' },
     tarde: { label: 'Llego tarde', chip: 'warn', icon: '⏱' },
+    nose:  { label: 'No lo sé',   chip: 'nose', icon: '🤔' },
     no:    { label: 'No puedo',   chip: 'bad',  icon: '✕' }
   };
   const resumenAsis = (e) => {
@@ -2957,7 +3017,7 @@
     const pasados = S.data.eventos.filter(e => e.fecha < hoy && Object.keys((S.asis || {})[claveEv(e)] || {}).length);
     if (!pasados.length) return `<h1 class="h-title" style="margin:6px 0 4px">Asistencia</h1><p class="empty-state">Todavía no hay ensayos pasados con respuestas. Las estadísticas salen a partir de los ensayos en los que la gente ha dicho si iba.</p>`;
     const cuenta = (nombre, evs) => { let si = 0, tarde = 0, no = 0, nada = 0;
-      evs.forEach(e => { const r = ((S.asis || {})[claveEv(e)] || {})[nombre]; if (!r) nada++; else if (r.respuesta === 'si') si++; else if (r.respuesta === 'tarde') tarde++; else no++; });
+      evs.forEach(e => { const r = ((S.asis || {})[claveEv(e)] || {})[nombre]; if (!r || r.respuesta === 'nose') nada++; else if (r.respuesta === 'si') si++; else if (r.respuesta === 'tarde') tarde++; else no++; });
       return { si, tarde, no, nada, pct: evs.length ? Math.round((si + tarde) / evs.length * 100) : 0 }; };
     const filas = ms.map(m => ({ m, ...cuenta(m.nombre, pasados) })).sort((a, b) => b.pct - a.pct);
     const meses = [...new Set(pasados.map(e => e.fecha.slice(0, 7)))].sort().reverse();
@@ -4639,9 +4699,9 @@
     const json = JSON.stringify(datos);
     if (json.length > 30000) { toast('La carpeta es demasiado grande: divídela en dos'); return false; }
     try {
-      const fm = await firmaMaestra();
+      const fm = await firmaGestor();
       S.guardando = true;
-      setSesion(ADMIN(), fm.av, true);
+      setSesion(S.perfil.nombre, fm.av, true);
       await enviarRespuesta({ tipo: 'cancionapp', ensayo: 'carpeta:' + id, respuesta: 'orden', detalle: JSON.stringify({ ids: [], carpeta: { op, f: datos }, ...fm }) });
       procesarRespuestas();
       toast(msg || (op === 'add' ? `Carpeta «${datos.nombre}» creada 📁` : op === 'del' ? 'Carpeta borrada' : 'Carpeta guardada'));
@@ -4699,7 +4759,7 @@
     }
   });
   function editorCarpeta(id) {
-    if (!puedeEditar()) return toast('Solo ' + ADMIN() + ' puede cambiar las carpetas');
+    if (!puedeEditar()) return toast('Solo ' + ADMIN() + ' y los coordinadores pueden cambiar las carpetas');
     const f = id === 'nueva' ? null : carpeta(id);
     formModal(f ? 'Editar carpeta' : 'Nueva carpeta', [
       { k: 'nombre', label: 'Nombre', req: true, ph: 'Ej.: Rock en español, Para fiestas…', max: 40 },
@@ -4997,7 +5057,7 @@
     const gig = e.tipo === 'concierto', d = toDate(e.fecha, e.inicio), n = diasHasta(e);
     const a = (S.asis || {})[claveEv(e)] || {}, ms = CFG.miembros || [];
     const de = (k) => ms.filter(m => (a[m.nombre] || {}).respuesta === k).map(m => apodoDe(m.nombre));
-    const si = de('si'), tarde = de('tarde'), no = de('no'), sin = ms.filter(m => !a[m.nombre]).map(m => apodoDe(m.nombre));
+    const si = de('si'), tarde = de('tarde'), no = de('no'), nose = de('nose'), sin = ms.filter(m => !a[m.nombre]).map(m => apodoDe(m.nombre));
     const cuando = cap1(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }));
     const cuanto = n === 0 ? 'HOY' : n === 1 ? 'mañana' : `en ${n} días`;
     const hora = e.inicio ? e.inicio + (e.fin ? '–' + e.fin : '') : '';
@@ -5037,6 +5097,7 @@
         if (si.length) L.push(`✅ Van (${si.length}): ${si.join(', ')}`);
         if (tarde.length) L.push(`⏱ Llegan tarde: ${tarde.join(', ')}`);
         if (no.length) L.push(`❌ No pueden: ${no.join(', ')}`);
+        if (nose.length) L.push(`🤔 Aún no lo saben: ${nose.join(', ')}`);
         if (sin.length) L.push(`⏳ Sin responder: ${sin.join(', ')}`);
         L.push('', sin.length ? azar(['Los que faltáis, responded en la app, que me pongo nervioso 🙃', 'Confirmad en la app, que yo ya he afinado mis bigotes 🤘']) : 'Ya ha respondido todo el mundo. ¡Así me gusta! 🦝✨');
       }
@@ -5058,8 +5119,14 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 68;
+  const APP_V = 69;
   const NOVEDADES = [
+    { v: 69, fecha: '2026-12-21', titulo: 'Coordinadores y «No lo sé»', items: [
+      ['🤔', 'Nuevo botón «No lo sé» en cada ensayo. Dos días antes te vuelvo a preguntar (con aviso y en la pantalla principal) para que digas si vas.', ''],
+      ['⭐', 'Samuel puede nombrar coordinadores: pueden crear y cambiar ensayos, canciones y carpetas, firmando con su propia contraseña.', ''],
+      ['↕', 'Cambiar el orden de las canciones ahora es mucho más cómodo: arrastra, usa flechas o pon el número, y se guarda todo de una vez.', ''],
+      ['🔐', 'La contraseña para firmar cambios se recuerda 15 minutos en tu móvil, aunque cierres la app.', '']
+    ] },
     { v: 68, fecha: '2026-12-21', titulo: 'Ya no se me olvida', items: [
       ['🧠', 'Tu tema, colores, letra y fondo se guardan también en la hoja de la banda: si entras desde otro móvil o en navegación privada, los recupero solos.', ''],
       ['💬', 'El contador del chat ya no se queda pegado: lo que lees (o escribes) cuenta como leído en todos tus dispositivos.', ''],
@@ -5148,12 +5215,13 @@
     if (!respuestasOK() || !S.perfil.nombre) return '';
     const hoy = isoDay(new Date()), lim = new Date(); lim.setDate(lim.getDate() + 4);
     const e = (S.data.eventos || []).filter(x => x.fecha >= hoy && x.fecha <= isoDay(lim) && toDate(x.fecha, x.inicio || '23:59') > new Date())
-      .find(x => !(((S.asis || {})[claveEv(x)] || {})[S.perfil.nombre]));
+      .find(x => { const r = (((S.asis || {})[claveEv(x)] || {})[S.perfil.nombre]); return !r || (r.respuesta === 'nose' && diasHasta(x) <= 2); });
     if (!e) return '';
+    const nose = ((((S.asis || {})[claveEv(e)] || {})[S.perfil.nombre]) || {}).respuesta === 'nose';
     const dia = diasHasta(e) === 0 ? 'hoy' : diasHasta(e) === 1 ? 'mañana' : 'el ' + fmt(toDate(e.fecha), { weekday: 'long' });
     const que = e.tipo === 'concierto' ? 'al concierto' : 'al ensayo';
     const frases = [`¿Vienes ${que} de ${dia}? Aún no me lo has dicho 👀`, `Oye, ${apodoDe(S.perfil.nombre)}: ${dia} hay ${e.tipo === 'concierto' ? 'concierto' : 'ensayo'}. ¿Te apunto?`, `Me falta tu respuesta para ${dia}. Sin presión… bueno, un poco 🦝`];
-    const f = frases[(e.fecha.charCodeAt(9) + S.perfil.nombre.length) % frases.length];
+    const f = nose ? `Pusiste «No lo sé» para ${que.replace('al ', 'el ')} de ${dia}. ¿Ya lo sabes? 🤔` : frases[(e.fecha.charCodeAt(9) + S.perfil.nombre.length) % frases.length];
     return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>${esc(f)}</p><small>${esc(cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'short' })))}${e.inicio ? ' · ' + esc(e.inicio) : ''}${e.lugar ? ' · ' + esc(e.lugar) : ''}</small>
       <div class="cer-asis-b">${Object.entries(ESTADOS).map(([k, v]) => `<button class="mini ${k === 'si' ? 'pri' : ''}" data-rsvp="${k}" data-rsvp-ev="${esc(e.id)}">${v.icon} ${v.label}</button>`).join('')}</div></div></div>`;
   }
@@ -5178,6 +5246,8 @@
     if (tipo === 'antes') return ev.tipo === 'concierto' ? ['🦝 ¡En 2 horas tocamos! 🎤', `${ev.lugar || 'Concierto'} a las ${ev.inicio}. Respira, afina y a darlo todo.`]
       : elige([['🦝 Ensayo en 2 horas ⏰', `A las ${ev.inicio}${donde}. Coge ${instr}, que te conozco.`], ['🦝 Que se hace tarde', `En 2 horas: ${que}${donde}. Yo ya estoy calentando la cola 🎸`]]);
     if (tipo === 'concierto') return [`🦝 ¡Quedan ${extra.dias} días para ${ev.lugar || 'el concierto'}!`, `Vamos al ${extra.pct}% preparado${extra.flojas ? ` y hay ${nFlojas(extra.flojas)}` : ''}. Mira qué falta en la app.`];
+    if (tipo === 'nose') return elige([[`🦝 ¿Ya sabes si vienes${ev.tipo === 'concierto' ? ' al concierto' : ''}?`, `Pusiste «No lo sé» para el ${que} de pasado mañana${hora}${donde}. ¿Voy apuntándote? Responde con un botón.`],
+      ['🦝 Oye, que quedan 2 días…', `Para el ${que}${hora}${donde} tienes «No lo sé». Dime algo, que tengo que organizar los cables 🔌`]]);
     if (tipo === 'tras') return ev.tipo === 'concierto' ? ['🦝 ¡¿Qué tal el concierto?!', 'Cuéntamelo en 20 segundos y hago el resumen para la banda 🎤'] : elige([['🦝 ¿Qué tal el ensayo?', 'Cuéntamelo en 20 segundos: qué salió bien y qué hay que repasar. Yo hago el resumen 📝'], ['🦝 ¿Cómo ha ido?', 'Toca aquí, pon una carita y marca lo que hay que repasar. El próximo plan lo preparo yo.']]);
     if (tipo === 'practica') return elige([['🦝 Cerati Jr. te echa de menos', 'Hace días que no abres la app. ¿Practicamos un poco? Aunque sea una canción 🎸'], ['🦝 Esto está muy tranquilo…', 'Tus canciones te están esperando. 10 minutos y apuntas la práctica 💪']]);
     return ['Resakon', ''];
@@ -5359,7 +5429,7 @@
     const yaHay = (S.data.eventos || []).some(e => e.fecha === g.o.fecha);
     const d = toDate(g.o.fecha);
     return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗳️ ¡Ya tenemos día! Para «${esc(enc.titulo || 'el ensayo')}» gana el ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${g.o.inicio ? ' a las ' + esc(g.o.inicio) : ''} (${g.n} pueden).</p>
-      <div class="cer-asis-b">${esAdmin() && !yaHay ? `<button class="mini pri" data-act="enc-ensayo" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
+      <div class="cer-asis-b">${puedeEditar() && !yaHay ? `<button class="mini pri" data-act="enc-ensayo" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
   }
 
   // ---------- Cumpleaños y aniversario de la banda ----------
@@ -5575,7 +5645,7 @@
       ${respuestasOK() && yo ? `<button class="btn ${v[yo] ? 'sec' : ''}" data-act="sd-abrir" style="margin:6px 0 10px">${v[yo] ? '✏️ Cambiar mis días' : '🗓️ Decir qué días puedo'}</button>` : ''}
       ${rk.length ? `<div class="section-label"><span>🏆 Mejores huecos</span></div>
         ${rk.slice(0, 3).map((x, i) => `<div class="sd-top ${i === 0 ? 'mejor' : ''}"><span class="sd-medalla">${['🥇', '🥈', '🥉'][i]}</span><span class="sd-t"><b>${esc(cap1(nomFranja(x)))}</b><small>${x.quien.length} de ${ms.length}: ${x.quien.map(n => esc(apodoDe(n))).join(', ')}</small></span>
-          ${esAdmin() && !(S.data.eventos || []).some(e => e.fecha === x.d.k) ? `<button class="mini pri" data-act="sd-crear" data-sdk="${x.d.k}|${x.f[0]}">📅 Crear</button>` : (S.data.eventos || []).some(e => e.fecha === x.d.k) ? '<span class="chip">Ya hay ensayo</span>' : ''}</div>`).join('')}` : ''}
+          ${puedeEditar() && !(S.data.eventos || []).some(e => e.fecha === x.d.k) ? `<button class="mini pri" data-act="sd-crear" data-sdk="${x.d.k}|${x.f[0]}">📅 Crear</button>` : (S.data.eventos || []).some(e => e.fecha === x.d.k) ? '<span class="chip">Ya hay ensayo</span>' : ''}</div>`).join('')}` : ''}
       <div class="section-label"><span>Toda la semana</span><small>cuántos pueden</small></div>
       <div class="sd-mapa"><span></span>${FRANJAS.map(f => `<b>${f[4]} ${f[1]}</b>`).join('')}
         ${dias.map(d => `<b class="sd-d">${esc(cap1(fmt(d.d, { weekday: 'short' })))} ${d.d.getDate()}</b>${FRANJAS.map(f => { const n = Object.values(v).filter(x => x.sel.has(d.k + '|' + f[0])).length; return `<span class="sd-c" style="--p:${ms.length ? n / ms.length : 0}">${n || ''}</span>`; }).join('')}`).join('')}</div>
@@ -5591,7 +5661,7 @@
   }
   // Para Samuel: cuando ya hay respuestas y aún no hay ensayo esta semana
   function tarjetaSemDispAdmin() {
-    if (!esAdmin()) return '';
+    if (!puedeEditar()) return '';
     const k = claveSemana(), rk = rankingSemana(k), top = rk[0];
     if (!top || top.quien.length < 2) return '';
     const hay = (S.data.eventos || []).some(e => diasSemana().some(d => !d.pasado && d.k === e.fecha));
@@ -5830,18 +5900,60 @@
   }
 
   function seccionGestionCanciones() {
-    if (!puedeEditar()) return '<p class="empty-state">Solo Samuel puede cambiar las canciones.</p>';
+    if (!puedeEditar()) return '<p class="empty-state">Solo Samuel y los coordinadores pueden cambiar las canciones.</p>';
     const cs = S.data.canciones;
+    if (S.ordenBorr) return `<h1 class="h-title" style="margin:6px 0 4px">Cambiar el orden</h1>
+      <div class="orden-barra"><p>Arrastra con <b>≡</b>, usa las flechas o toca el número para mandarla a otra posición. No se guarda nada hasta que pulses «Guardar».</p>
+        <div class="btns2"><button class="btn sec" data-act="orden-cancelar">Cancelar</button><button class="btn" data-act="orden-guardar" ${ordenCambiado() ? '' : 'disabled'}>Guardar orden</button></div></div>
+      <div class="gcan orden" id="gcan-orden">${listaOrden()}</div>`;
     return `<h1 class="h-title" style="margin:6px 0 4px">Canciones del setlist</h1>
-      <p class="hint" style="margin-top:0">Añade, cambia, quita o reordena. Cada cambio pide tu contraseña maestra, sale en el Historial y se puede anular desde el Control maestro.</p>
-      <button class="btn" data-gcan="nueva" style="margin:6px 0 12px">＋ Añadir canción</button>
+      <p class="hint" style="margin-top:0">Añade, cambia, quita o reordena. Cada cambio se firma (te pide la contraseña como mucho cada ${MIN_FIRMA} min), sale en el Historial y se puede anular desde el Control maestro.</p>
+      <div class="btns2" style="margin:6px 0 12px"><button class="btn" data-gcan="nueva">＋ Añadir canción</button><button class="btn sec" data-act="orden-empezar">↕ Cambiar el orden</button></div>
       <div class="gcan">${cs.map((c, i) => `<div class="gcan-it"><span class="gcan-n">${i + 1}</span>
         <span class="rt"><b>${esc(c.titulo)}</b><small>${esc(c.artista || '')}${c.estado ? ' · ' + esc(c.estado) : ''}${c.app ? ' · añadida en la app' : ''}</small></span>
-        <button class="icon-btn" data-gmov="${esc(c.id)}|-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(c.titulo)}">↑</button>
-        <button class="icon-btn" data-gmov="${esc(c.id)}|1" ${i === cs.length - 1 ? 'disabled' : ''} aria-label="Bajar ${esc(c.titulo)}">↓</button>
         <button class="icon-btn" data-gcan="${esc(c.id)}" aria-label="Editar ${esc(c.titulo)}">✎</button></div>`).join('')}</div>
       <p class="hint">Si quitas una canción, desaparece del setlist y de los ensayos, pero lo que hizo la banda con ella (me la sé, notas, comentarios) se queda guardado: si la vuelves a añadir con el mismo título, vuelve todo. Las canciones de la hoja de Google también se pueden cambiar aquí; la hoja no se toca.</p>`;
   }
+  /* ---- Modo «Cambiar el orden»: todo en local y una sola firma al guardar ---- */
+  const ordenCambiadoTras = (ids) => ids.join('|') !== S.data.canciones.map(c => c.id).join('|');
+  const ordenCambiado = () => !!S.ordenBorr && S.ordenBorr.join('|') !== S.data.canciones.map(c => c.id).join('|');
+  function listaOrden() {
+    const orig = S.data.canciones.map(c => c.id), l = S.ordenBorr || [];
+    return l.map((id, i) => { const c = cancion(id) || { titulo: id }; const movida = orig.indexOf(id) !== i;
+      return `<div class="gcan-it ${movida ? 'movida' : ''} ${S.arrastra === id ? 'arrastrando' : ''}" data-oid="${esc(id)}">
+        <span class="gcan-asa" data-asa="${esc(id)}" aria-label="Arrastrar ${esc(c.titulo)}">≡</span>
+        <button class="gcan-n" data-opos="${esc(id)}" aria-label="Mover a otra posición">${i + 1}</button>
+        <span class="rt"><b>${esc(c.titulo)}</b><small>${esc(c.artista || '')}${movida ? ` · antes ${orig.indexOf(id) + 1}.ª` : ''}</small></span>
+        <button class="icon-btn" data-omov="${esc(id)}|-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir">↑</button>
+        <button class="icon-btn" data-omov="${esc(id)}|1" ${i === l.length - 1 ? 'disabled' : ''} aria-label="Bajar">↓</button></div>`; }).join('');
+  }
+  function repintarOrden() {
+    const el = document.getElementById('gcan-orden'); if (el) el.innerHTML = listaOrden();
+    const g = document.querySelector('[data-act="orden-guardar"]'); if (g) g.disabled = !ordenCambiado();
+  }
+  function moverOrden(id, a) {
+    const l = S.ordenBorr, i = l.indexOf(id); if (i < 0) return;
+    const j = Math.max(0, Math.min(l.length - 1, a)); if (i === j) return;
+    l.splice(i, 1); l.splice(j, 0, id); vibrar(5); repintarOrden();
+  }
+  // Arrastrar con el dedo (o el ratón) desde ≡
+  (function arrastreOrden() {
+    let id = null, y0 = 0;
+    document.addEventListener('pointerdown', (e) => {
+      const a = e.target.closest && e.target.closest('[data-asa]'); if (!a || !S.ordenBorr) return;
+      e.preventDefault(); id = a.dataset.asa; y0 = e.clientY; S.arrastra = id; repintarOrden();
+    });
+    document.addEventListener('pointermove', (e) => {
+      if (!id) return; e.preventDefault();
+      const filas = [...document.querySelectorAll('#gcan-orden .gcan-it')];
+      const i = S.ordenBorr.indexOf(id);
+      const sobre = filas.findIndex(f => { const r = f.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; });
+      if (sobre >= 0 && sobre !== i) { moverOrden(id, sobre); y0 = e.clientY; }
+      const p = document.getElementById('panel'); if (p) { const r = p.getBoundingClientRect(); if (e.clientY < r.top + 70) p.scrollTop -= 12; else if (e.clientY > r.bottom - 70) p.scrollTop += 12; }
+    }, { passive: false });
+    const fin = () => { if (!id) return; id = null; S.arrastra = null; repintarOrden(); };
+    document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+  })();
   function editorCancion(id) {
     const c = id === 'nueva' ? null : cancion(id);
     formModal(c ? 'Editar canción' : 'Nueva canción', [
@@ -5862,9 +5974,9 @@
   async function guardarCancion(op, id, datos) {
     if (S.guardando) return;
     try {
-      const f = await firmaMaestra();
+      const f = await firmaGestor();
       S.guardando = true;
-      setSesion(ADMIN(), f.av, true);
+      setSesion(S.perfil.nombre, f.av, true);
       await enviarRespuesta({ tipo: 'cancionapp', ensayo: id, respuesta: op, detalle: JSON.stringify({ ...(op === 'orden' ? { ids: datos.ids } : { c: op === 'del' ? {} : datos }), ...f }) });
       procesarRespuestas();
       if (op === 'del' && S.detalle && S.detalle.tipo === 'cancion' && S.detalle.id === id) S.detalle = { tipo: 'seccion', id: 'gcanciones' };
@@ -5888,7 +6000,7 @@
     });
     return lista.sort((a, b) => a.orden - b.orden);
   }
-  const puedeEditar = () => esAdmin() && respuestasOK();
+  const puedeEditar = () => (esAdmin() || esCoord(S.perfil.nombre)) && respuestasOK();   // Samuel o un coordinador: canciones, carpetas y calendario
   const editor = () => puedeEditar();
 
   async function llamarScript(datos) {
@@ -5924,9 +6036,9 @@
   async function guardarEvento(accion, ev, orig) {
     if (S.guardando) return;
     try {
-      const f = await firmaMaestra();
+      const f = await firmaGestor();
       S.guardando = true; renderPanel();
-      setSesion(ADMIN(), f.av, true);
+      setSesion(S.perfil.nombre, f.av, true);
       const id = orig ? orig.rid : 'e:' + nuevoId();
       await enviarRespuesta({ tipo: 'evento', ensayo: id, respuesta: accion === 'crear' ? 'add' : accion === 'editar' ? 'edit' : 'del', detalle: JSON.stringify({ ev: accion === 'borrar' ? {} : filaRaw(ev), ...f }) });
       S.pila = []; S.confirmarBorrar = false;
@@ -6131,10 +6243,15 @@
         if (inicio <= ahora) continue;
         const vispera = toDate(ev.fecha); vispera.setDate(vispera.getDate() - 1); vispera.setHours(hv, mv || 0, 0, 0);
         if (vispera > ahora) {
-          { const ya = (((S.asis || {})[claveEv(ev)] || {})[S.perfil.nombre] || {}).respuesta, est = ya && ESTADOS[ya];
+          { const ya = (((S.asis || {})[claveEv(ev)] || {})[S.perfil.nombre] || {}).respuesta, est = ya && ya !== 'nose' && ESTADOS[ya];
             const [tt, bb] = avisoCerati('vispera', ev, est ? ya : '');
             lista.push({ id: hashId(ev.id + 'v'), title: tt, body: bb, largeIcon: 'cerati', schedule: { at: vispera, allowWhileIdle: true },
               actionTypeId: ev.tipo === 'concierto' ? undefined : 'RESAKON_ASIS', extra: { ev: claveEv(ev), id: ev.id } }); }
+        }
+        // «No lo sé»: dos días antes Cerati vuelve a preguntar (con los botones para responder)
+        if (((((S.asis || {})[claveEv(ev)] || {})[S.perfil.nombre] || {}).respuesta) === 'nose') {
+          const dos = toDate(ev.fecha); dos.setDate(dos.getDate() - 2); dos.setHours(hv, mv || 0, 0, 0);
+          if (dos > ahora) { const [tt, bb] = avisoCerati('nose', ev); lista.push({ id: hashId(ev.id + 'n'), title: tt, body: bb, largeIcon: 'cerati', schedule: { at: dos, allowWhileIdle: true }, actionTypeId: ev.tipo === 'concierto' ? undefined : 'RESAKON_ASIS', extra: { ev: claveEv(ev), id: ev.id } }); }
         }
         if (ev.inicio) {
           const antes = new Date(inicio.getTime() - 2 * 3600000);
@@ -6526,7 +6643,7 @@
 
 `,
       seguridad: `      ${puedeEditar() ? `<div class="section-label"><span>Calendario</span></div>
-        <div class="row"><div class="rt">✏️ Puedes editar el calendario<small>En Calendario: «+ Nuevo» para añadir, y dentro de cada ensayo «Editar» o «Borrar». Se firma con tu contraseña maestra; nadie más puede.</small></div></div>` : ''}
+        <div class="row"><div class="rt">✏️ Puedes editar el calendario<small>En Calendario: «+ Nuevo» para añadir, y dentro de cada ensayo «Editar» o «Borrar». ${esAdmin() ? 'Se firma con tu contraseña maestra.' : 'Eres coordinador: se firma con tu contraseña.'} Te la pide como mucho cada ${MIN_FIRMA} min.</small></div></div>` : ''}
       ${(() => { const c = (S.claves || {})[S.perfil.nombre]; return c && c.v ? `<div class="section-label"><span>Seguridad</span></div>
       <div class="row"><div class="rt">🔒 Tu perfil tiene contraseña<small>Te la pide al entrar desde otro móvil o si la cambias en otro sitio</small></div><button class="btn sec" style="width:auto;padding:8px 12px" data-act="cambiar-clave">Cambiar</button></div>` : ''; })()}
 `,
@@ -6693,7 +6810,7 @@
       ${bloqueNotasVoz(claveEv(e), e.tipo === 'concierto' ? 'del concierto' : 'del ensayo')}
       ${bloqueComentarios('e:' + claveEv(e))}
       <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.setlistApp ? 'ordenado desde la app · ' : ''}${e.cancionesTexto.length || ''}</small></div>
-      ${esAdmin() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
+      ${puedeEditar() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
       <div class="btns2" style="margin-bottom:10px"><button class="btn" data-act="escenario">🎤 Modo escenario</button><button class="btn sec" data-act="pdf-setlist">📄 Setlist en PDF</button></div>
       ${lista ? `<ul class="songs">${lista}</ul>` : '<p class="empty-state">Sin canciones asignadas: repasad todo el setlist.</p>'}
     </div>`;
@@ -7163,6 +7280,7 @@
     }
     if (d.sdf) { const B = S.sdBorr; if (!B) return; if (B.sel.has(d.sdf)) B.sel.delete(d.sdf); else B.sel.add(d.sdf); vibrar(6); pintarSemDisp(); return; }
     if (d.ir) { const re = IR_TEXTO[d.ir]; const l = [...document.querySelectorAll('#panel .section-label')].find(x => re.test(x.textContent)); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (d.rol) { guardarRol(d.rol, !esCoord(d.rol)); return; }
     if (d.vozDel) {
       if (!confirm('¿Quitar esta nota de voz?')) return;
       enviarCol('voz', d.vozC, 'del', { k: d.vozDel }, 'Nota de voz quitada'); return;
@@ -7261,6 +7379,11 @@
     if (d.reccopiar) { const x = (S.recs || []).find(y => y.id === d.reccopiar); if (x) copiar(`⭐ ${x.titulo} (${CLASES_REC[x.clase][1].toLowerCase()}, de ${apodoDe(x.autor)})\n` + x.canciones.map((c, i) => `${i + 1}. ${c.t}${c.a ? ' - ' + c.a : ''}${c.link ? ' ' + c.link : ''}`).join('\n')); return; }
     if (d.recrep) { recARepertorio(d.recrep); return; }
     if (d.cvista) { S.cvista = d.cvista; store.set('cvista', S.cvista); render(); return; }
+    if (d.omov) { const [id, dir] = d.omov.split('|'); moverOrden(id, S.ordenBorr.indexOf(id) + +dir); return; }
+    if (d.opos) {
+      const l = S.ordenBorr, c = cancion(d.opos), n = prompt(`¿A qué posición mandas «${c ? c.titulo : ''}»? (1–${l.length})`, String(l.indexOf(d.opos) + 1));
+      const k = parseInt(n, 10); if (k >= 1 && k <= l.length) moverOrden(d.opos, k - 1); return;
+    }
     if (d.gmov) {
       const [id, dir] = d.gmov.split('|'), ids = S.data.canciones.map(c => c.id), i = ids.indexOf(id), j = i + +dir;
       if (i < 0 || j < 0 || j >= ids.length) return;
@@ -7385,7 +7508,7 @@
       const nota = d.rsvpEv ? ((((S.asis || {})[claveEv(e)] || {})[S.perfil.nombre] || {}).detalle || '') : (document.getElementById('rsvp-nota')?.value || '').trim();
       S.guardando = true;
       enviarRespuesta({ tipo: 'asistencia', ensayo: claveEv(e), respuesta: d.rsvp, detalle: nota })
-        .then(() => { S.rsvpBorrador = null; toast(d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'); if (d.rsvp !== 'no' && window.ARTE) ARTE.sonido(d.rsvp === 'si' ? 'acorde' : 'nota'); })
+        .then(() => { S.rsvpBorrador = null; toast(d.rsvp === 'nose' ? '🤔 Apuntado: aún no lo sabes. Cerati te lo recuerda 2 días antes' : d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'); if (d.rsvp !== 'no' && window.ARTE) ARTE.sonido(d.rsvp === 'si' ? 'acorde' : 'nota'); })
         .catch(err => toast('No se pudo enviar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
@@ -7789,6 +7912,9 @@
         S.view = 'calendario'; store.set('view', S.view); S.detalle = null; S.pila = []; render();
         abrirDetalle('form', { fecha: dia, inicio: f[2], fin: f[3] }); break;
       }
+      case 'orden-empezar': S.ordenBorr = S.data.canciones.map(c => c.id); renderPanel(); break;
+      case 'orden-cancelar': if (!ordenCambiado() || confirm('¿Descartar el nuevo orden?')) { S.ordenBorr = null; renderPanel(); } break;
+      case 'orden-guardar': if (ordenCambiado()) { const ids = S.ordenBorr.slice(); guardarCancion('orden', 'orden', { ids }).then(() => { if (!ordenCambiadoTras(ids)) S.ordenBorr = null; renderPanel(); }); } break;
       case 'nov-sig': if (S.nov && S.nov.i < S.nov.pasos.length - 1) { S.nov.i++; pintarNovedad(); } break;
       case 'nov-atras': if (S.nov && S.nov.i > 0) { S.nov.i--; pintarNovedad(); } break;
       case 'nov-cerrar': cerrarNovedades(); sdRevisado = false; setTimeout(revisarSemDisp, 400); if (window.ARTE) ARTE.sonido('acorde'); break;
