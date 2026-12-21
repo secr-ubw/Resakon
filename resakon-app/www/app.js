@@ -54,9 +54,10 @@
   const pad = (n) => String(n).padStart(2, '0');
   const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
+  const memoria = {};      // copia en memoria por si el móvil no deja guardar (navegación privada, sin espacio…)
   const store = {
-    get(k, fb) { try { const v = localStorage.getItem('resakon:' + k); return v == null ? fb : JSON.parse(v); } catch { return fb; } },
-    set(k, v) { try { localStorage.setItem('resakon:' + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
+    get(k, fb) { try { const v = localStorage.getItem('resakon:' + k); if (v != null) return JSON.parse(v); } catch { /* sin almacenamiento */ } return k in memoria ? memoria[k] : fb; },
+    set(k, v) { memoria[k] = v; try { localStorage.setItem('resakon:' + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
   };
 
   const cap = window.Capacitor;
@@ -372,7 +373,7 @@
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {}, voz = {}, profe = {}, semdisp = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {}, voz = {}, profe = {}, semdisp = {}, aparR = {}, fondoR = {}, chatLeidoR = {}, vistoR = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
@@ -394,13 +395,17 @@
       if (r.tipo === 'viaje' && r.ensayo) (viaje[r.ensayo] = viaje[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'valora' && r.ensayo) (valora[r.ensayo] = valora[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'semdisp' && r.ensayo) (semdisp[r.ensayo] = semdisp[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'apariencia' && r.nombre) aparR[r.nombre] = r.detalle;
+      if (r.tipo === 'fondo' && r.nombre) fondoR[r.nombre] = r.detalle;
+      if (r.tipo === 'visto' && r.nombre) { const d = leerJSON(r.detalle) || {}; const v = (vistoR[r.nombre] = vistoR[r.nombre] || { nov: 0, sd: '' }); v.nov = Math.max(v.nov, +d.nov || 0); if (d.sd && d.sd > v.sd) v.sd = d.sd; }
+      if (r.tipo === 'chatleido' && r.nombre) chatLeidoR[r.nombre] = Math.max(chatLeidoR[r.nombre] || 0, +r.respuesta || 0);
       if (r.tipo === 'voz' && r.ensayo) { const d = leerJSON(r.detalle) || {}; const l = (voz[r.ensayo] = voz[r.ensayo] || []);
         if (r.respuesta === 'del') { const x = l.find(y => y.k === d.k); if (x && (x.nombre === r.nombre || r.nombre === ADMIN())) x.borrado = true; }
         else if (d.k && /^https?:\/\//i.test(d.url || '')) l.push({ k: d.k, url: d.url, t: String(d.t || '').slice(0, 60), nombre: r.nombre, ts: r.t }); }
       if (r.tipo === 'profe' && r.ensayo && r.detalle) (profe[r.ensayo] = profe[r.ensayo] || {})[r.nombre + '|' + r.detalle] = { nombre: r.nombre, alumno: r.detalle, respuesta: r.respuesta };
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora; S.voz = voz; S.profe = profe; S.semdisp = semdisp;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora; S.voz = voz; S.profe = profe; S.semdisp = semdisp; S.aparRemota = aparR; S.fondoRemoto = fondoR; S.chatLeido = chatLeidoR; S.vistoR = vistoR;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -889,7 +894,7 @@
     const enHoja = new Set(filas.map(firmaResp));
     const locales = (S.localesHist || []).filter(l => !enHoja.has(firmaResp(l))).map(l => ({ ...l, local: true }));
     // Los mensajes y reacciones del chat no se apuntan aquí (solo los borrados, por si hay que deshacerlos)
-    const todas = [...filas, ...locales].filter(r => !(r.tipo === 'reac' || (r.tipo === 'chat' && r.respuesta !== 'del'))).sort((a, b) => a.t - b.t);
+    const todas = [...filas, ...locales].filter(r => !(r.tipo === 'reac' || r.tipo === 'visto' || r.tipo === 'apariencia' || r.tipo === 'fondo' || r.tipo === 'chatleido' || (r.tipo === 'chat' && r.respuesta !== 'del'))).sort((a, b) => a.t - b.t);
     const ultimoEq = {};
     const items = todas.map(r => {
       let previo = null;
@@ -1616,7 +1621,8 @@
 
   /* ================= Chat de la banda ================= */
   const REACC = ['👍', '❤️', '😂', '🔥', '🎸', '😮'];
-  const chatVisto = () => store.get('chatVisto:' + (S.perfil.nombre || ''), 0);
+  // Leído = lo último que viste aquí, lo que marcaste como leído en otro móvil (hoja) o lo último que escribiste tú
+  const chatVisto = () => Math.max(store.get('chatVisto:' + (S.perfil.nombre || ''), 0), (S.chatLeido || {})[S.perfil.nombre] || 0, ultimoMioChat());
   function chatNoLeidos() {
     const yo = S.perfil.nombre; if (!yo) return 0;
     const v = chatVisto();
@@ -1696,7 +1702,12 @@
   function marcarChatLeido() {
     const yo = S.perfil.nombre; if (!yo) return;
     const ult = Math.max(0, ...(S.chat || []).map(m => m.t));
-    if (ult > chatVisto()) store.set('chatVisto:' + yo, ult);
+    if (ult > store.get('chatVisto:' + yo, 0)) store.set('chatVisto:' + yo, ult);
+    // Se apunta en la hoja (como mucho cada 15 min) para que el contador no vuelva al entrar desde otro sitio
+    if (ult > ((S.chatLeido || {})[yo] || 0) && respuestasOK() && Date.now() - store.get('chatLeidoEnv', 0) > 15 * 60000) {
+      store.set('chatLeidoEnv', Date.now()); (S.chatLeido = S.chatLeido || {})[yo] = ult;
+      enviarRespuesta({ tipo: 'chatleido', ensayo: '', respuesta: String(ult), detalle: '' }).catch(() => {});
+    }
     badgeChat();
   }
   function enChat() { return !!(S.detalle && S.detalle.tipo === 'seccion' && S.detalle.id === 'chat' && $('#panel').classList.contains('open')); }
@@ -5047,8 +5058,13 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 67;
+  const APP_V = 68;
   const NOVEDADES = [
+    { v: 68, fecha: '2026-12-21', titulo: 'Ya no se me olvida', items: [
+      ['🧠', 'Tu tema, colores, letra y fondo se guardan también en la hoja de la banda: si entras desde otro móvil o en navegación privada, los recupero solos.', ''],
+      ['💬', 'El contador del chat ya no se queda pegado: lo que lees (o escribes) cuenta como leído en todos tus dispositivos.', ''],
+      ['🦝', 'Y yo ya no te repito las novedades cada vez que entras: me acuerdo de lo que ya te he contado.', '']
+    ] },
     { v: 67, fecha: '2026-12-21', titulo: 'Más cómoda', items: [
       ['🗓️', 'Cada lunes te pregunto qué días te viene bien ensayar esa semana (mañana, tarde o noche). Samuel ve el mejor hueco y crea el ensayo con un toque.', 'semdisp'],
       ['👉', 'Dentro de una canción, desliza a la izquierda o a la derecha para pasar a la siguiente o a la anterior. También hay flechas arriba.', ''],
@@ -5095,13 +5111,15 @@
   ];
   const ceratiImg = (cls) => `<img src="img/cerati.png" alt="Cerati Jr." class="${cls || 'cer-av'}">`;
   function mostrarNovedades(forzar) {
-    const vista = store.get('novedadVista', 0);
+    const vista = novVista();
     const nuevas = forzar ? NOVEDADES.slice(0, 1) : NOVEDADES.filter(n => n.v > vista && n.v <= APP_V).slice(0, 2);
     if (!nuevas.length) return false;
     const pasos = nuevas.flatMap(n => n.items.map(it => ({ n, it })));
     S.nov = { pasos, i: 0 };
     pintarNovedad();
+    const yaApuntada = novVista() >= APP_V;
     store.set('novedadVista', APP_V);
+    if (!yaApuntada) apuntarVisto({ nov: APP_V });
     return true;
   }
   function pintarNovedad() {
@@ -5521,7 +5539,7 @@
   function abrirSemDisp() {
     const k = claveSemana(), mio = semDispDe(k)[S.perfil.nombre];
     S.sdBorr = { k, sel: new Set(mio ? mio.sel : []) };
-    pintarSemDisp(); store.set('sdPreguntada', k);
+    pintarSemDisp(); if (sdPreguntada() < k) { store.set('sdPreguntada', k); apuntarVisto({ sd: k }); }
   }
   function pintarSemDisp() {
     const m = document.getElementById('modal'), B = S.sdBorr; if (!B) return;
@@ -5581,6 +5599,76 @@
     return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗓️ Esta semana el mejor hueco es el ${esc(nomFranja(top))}: pueden ${top.quien.length} de ${(CFG.miembros || []).length}.</p>
       <div class="cer-asis-b"><button class="mini pri" data-act="sd-crear" data-sdk="${top.d.k}|${top.f[0]}">📅 Crear el ensayo</button><button class="mini" data-sec="semdisp">Ver todo</button><button class="mini" data-act="sd-admin-visto">Luego</button></div></div></div>`;
   }
+
+  /* ---------- Personalización y chat leído también en la hoja ----------
+     En la navegación privada del iPhone (y si alguien borra datos) el móvil lo olvida todo al cerrar.
+     Así, al volver a entrar, la app recupera tu tema, colores, letra, fondo y hasta dónde leíste el chat. */
+  const AP_CLAVES = { tema: 's', color: 's', tamLetra: 's', letraTipo: 's', patron: 's', estiloIco: 's', estilo: 's', velo: 'n', decoracion: 'b' };
+  let tAp = null, apRevisado = false;
+  function aparienciaCambiada() { store.set('aparLocal', 1); clearTimeout(tAp); tAp = setTimeout(subirApariencia, 4000); }
+  function aparienciaActual() { const o = {}; Object.keys(AP_CLAVES).forEach(k => { o[k] = S[k]; }); o.inst = S.perfil.inst || ''; return JSON.stringify(o); }
+  function subirApariencia() {
+    if (!S.perfil.nombre || !respuestasOK()) return;
+    const v = aparienciaActual(); if (v === store.get('aparSubida', '')) return;
+    enviarRespuesta({ tipo: 'apariencia', ensayo: '', respuesta: '', detalle: v }).then(() => store.set('aparSubida', v)).catch(() => {});
+  }
+  function restaurarApariencia() {
+    const yo = S.perfil.nombre; if (apRevisado || !yo || S.cargando || S.origen !== 'sheets') return;
+    apRevisado = true;
+    let algo = false;
+    const r = (S.aparRemota || {})[yo];
+    if (r && !store.get('aparLocal', 0)) {
+      const o = leerJSON(r) || {};
+      for (const [k, t] of Object.entries(AP_CLAVES)) {
+        const v = o[k];
+        if ((t === 's' && typeof v === 'string' && v.length < 30) || (t === 'n' && typeof v === 'number' && v >= 0 && v <= 1.5) || (t === 'b' && typeof v === 'boolean')) { if (S[k] !== v) algo = true; S[k] = v; store.set(k, v); }
+      }
+      if (typeof o.inst === 'string' && o.inst && INSTR_BY_ID[o.inst] && !S.perfil.inst) { S.perfil.inst = o.inst; guardarPerfil(); }
+      store.set('aparLocal', 1); store.set('aparSubida', r);
+      if (algo) { aplicarTema(); aplicarFondo(); }
+    }
+    const f = (S.fondoRemoto || {})[yo];
+    if (f && /^data:image\/(jpeg|png|webp);base64,/.test(f) && !fondoURL && !store.get('fondoLocal', 0)) {
+      store.set('fondoLocal', 1);
+      fetch(f).then(x => x.blob()).then(bl => BD.set('fondo', bl).catch(() => store.set('fondo', f))).then(cargarFondo).then(() => toast('🦝 He recuperado tu personalización y tu fondo')).catch(() => {});
+      return;
+    }
+    if (algo) toast('🦝 He recuperado tu personalización');
+  }
+  // El fondo se sube en pequeño (una celda de la hoja admite ~50.000 caracteres)
+  function fondoPequeno(dataURL) {
+    return new Promise((ok) => {
+      const img = new Image();
+      img.onload = () => {
+        for (const [w, q] of [[560, .55], [460, .5], [380, .45], [300, .4]]) {
+          const k = Math.min(1, w / Math.max(img.width, img.height)), c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const d = c.toDataURL('image/jpeg', q); if (d.length < 45000) return ok(d);
+        }
+        ok('');
+      };
+      img.onerror = () => ok('');
+      img.src = dataURL;
+    });
+  }
+  async function subirFondo(dataURL) {
+    store.set('fondoLocal', 1);
+    if (!S.perfil.nombre || !respuestasOK()) return;
+    const d = dataURL ? await fondoPequeno(dataURL) : '';
+    if (dataURL && !d) return;
+    enviarRespuesta({ tipo: 'fondo', ensayo: '', respuesta: '', detalle: d }).catch(() => {});
+  }
+  // Lo que ya te ha enseñado Cerati (novedades vistas y pregunta de la semana), también desde la hoja
+  const novVista = () => Math.max(store.get('novedadVista', 0), ((S.vistoR || {})[S.perfil.nombre] || {}).nov || 0);
+  const sdPreguntada = () => { const a = store.get('sdPreguntada', ''), b = ((S.vistoR || {})[S.perfil.nombre] || {}).sd || ''; return a > b ? a : b; };
+  function apuntarVisto(cambio) {
+    if (!S.perfil.nombre || !respuestasOK()) return;
+    const v = { nov: novVista(), sd: sdPreguntada(), ...cambio };
+    (S.vistoR = S.vistoR || {})[S.perfil.nombre] = v;
+    enviarRespuesta({ tipo: 'visto', ensayo: '', respuesta: '', detalle: JSON.stringify(v) }).catch(() => {});
+  }
+  const ultimoMioChat = () => { const yo = S.perfil.nombre; return Math.max(0, ...(S.chat || []).filter(m => m.autor === yo).map(m => m.t)); };
 
   /* ---------- Sin conexión: lo que se apunta se guarda en el móvil y se envía al volver la red ---------- */
   const esFalloRed = (err) => !navigator.onLine || err instanceof TypeError || /failed to fetch|networkerror|load failed|network|internet/i.test(String(err && err.message || ''));
@@ -6781,7 +6869,7 @@
       const blob = await (await fetch(data)).blob();
       try { await BD.set('fondo', blob); }
       catch { store.set('fondo', data); if (store.get('fondo', null) !== data) { toast('No hay espacio para guardar la foto, prueba con otra más pequeña'); return; } }
-      await cargarFondo(); toast('Fondo guardado 🖼️');
+      await cargarFondo(); toast('Fondo guardado 🖼️'); subirFondo(data);
     } catch { toast('No se pudo abrir la foto'); }
   });
 
@@ -6791,7 +6879,7 @@
     if (e.target.dataset && e.target.dataset.minota) { store.set('nota:' + e.target.dataset.minota, e.target.value); return; }
     if (e.target.dataset.act !== 'velo-range') return;
     S.velo = Math.round((1.27 - parseFloat(e.target.value)) * 100) / 100;
-    store.set('velo', S.velo);
+    store.set('velo', S.velo); aparienciaCambiada();
     document.documentElement.style.setProperty('--velo', S.velo);
     const p = document.querySelector('.fondo-prev'); if (p) p.style.setProperty('--velo', S.velo);
   });
@@ -6824,8 +6912,9 @@
     renderPanel();
     actualizarWidget();
     // Cerati Jr. cuenta las novedades la primera vez que se entra con esta versión
+    restaurarApariencia();
     revisarSemDisp();
-    if (!novRevisado && !S.cargando && S.origen !== 'ejemplo' && store.get('novedadVista', 0) < APP_V) { novRevisado = true; setTimeout(() => { if (!document.querySelector('#modal.open') && !document.querySelector('.cand-form') && S.perfil.nombre && !S.cargando) mostrarNovedades(false); else novRevisado = false; }, 1800); }
+    if (!novRevisado && !S.cargando && S.origen !== 'ejemplo' && novVista() < APP_V) { novRevisado = true; setTimeout(() => { if (!document.querySelector('#modal.open') && !document.querySelector('.cand-form') && S.perfil.nombre && !S.cargando) mostrarNovedades(false); else novRevisado = false; }, 1800); }
   }
   let novRevisado = false;
   // Cada semana (el lunes, o el primer día que se abra la app) Cerati pregunta qué días le viene bien a cada uno
@@ -6833,9 +6922,9 @@
   function revisarSemDisp() {
     if (sdRevisado || S.cargando || S.origen === 'ejemplo' || !S.perfil.nombre || !respuestasOK() || quedanDias() < 1) return;
     const k = claveSemana();
-    if (store.get('sdPreguntada', '') === k || semDispDe(k)[S.perfil.nombre]) return;
+    if (sdPreguntada() >= k || semDispDe(k)[S.perfil.nombre]) return;
     sdRevisado = true;
-    setTimeout(() => { if (document.querySelector('#modal.open') || document.querySelector('.cand-form') || store.get('novedadVista', 0) < APP_V) { sdRevisado = false; return; } abrirSemDisp(); }, 2600);
+    setTimeout(() => { if (document.querySelector('#modal.open') || document.querySelector('.cand-form') || novVista() < APP_V) { sdRevisado = false; return; } abrirSemDisp(); }, 2600);
   }
 
   /* ---------- Comprobar si a este móvil le llega todo ---------- */
@@ -7304,20 +7393,20 @@
     if (d.day) { S.diaSel = S.diaSel === d.day ? null : d.day; render(); return; }
     if (d.dinst) { S.instDetalle = d.dinst; renderPanel(); return; }
     if (d.inst) { S.perfil.inst = d.inst; guardarPerfil(); render(); return; }
-    if (d.tema) { S.tema = d.tema; store.set('tema', S.tema); aplicarTema(); render(); return; }
+    if (d.tema) { S.tema = d.tema; store.set('tema', S.tema); aplicarTema(); aparienciaCambiada(); render(); return; }
     if (d.colorm) { const dd = (S.dueñoColor || {})[d.colorm.toLowerCase()]; if (dd && dd !== S.perfil.nombre) { toast('Ese color ya es de ' + apodoDe(dd)); return; } (S.coloresMiembro = S.coloresMiembro || {})[S.perfil.nombre] = d.colorm.toLowerCase(); enviarRespuesta({ tipo: 'color', respuesta: d.colorm }).then(() => toast('Tu color está guardado')).catch(e => toast('No se pudo: ' + e.message)).finally(render); render(); return; }
     if (d.estilo && ESTILOS[d.estilo]) {
       const e = ESTILOS[d.estilo];
       S.estilo = d.estilo; S.letraTipo = e.letra; S.patron = e.patron; S.estiloIco = e.iconos; S.color = e.color;
       if (e.tema) S.tema = e.tema;
       ['estilo', 'letraTipo', 'patron', 'estiloIco', 'color', 'tema'].forEach(k => store.set(k, S[k]));
-      aplicarTema(); render(); toast('Estilo: ' + e.n + ' ' + e.e); return;
+      aplicarTema(); aparienciaCambiada(); render(); toast('Estilo: ' + e.n + ' ' + e.e); return;
     }
-    if (d.letratipo) { S.letraTipo = d.letratipo; store.set('letraTipo', S.letraTipo); aplicarTema(); render(); return; }
-    if (d.patron) { S.patron = d.patron; store.set('patron', S.patron); aplicarTema(); render(); return; }
-    if (d.estiloico) { S.estiloIco = d.estiloico; store.set('estiloIco', S.estiloIco); aplicarTema(); render(); toast('Iconos: ' + ESTILOS_ICO[d.estiloico]); return; }
-    if (d.tamletra) { S.tamLetra = d.tamletra; store.set('tamLetra', S.tamLetra); aplicarTema(); render(); return; }
-    if (d.color) { S.color = d.color; store.set('color', S.color); aplicarTema(); render(); toast('Color: ' + COLORES[d.color].n); return; }
+    if (d.letratipo) { S.letraTipo = d.letratipo; store.set('letraTipo', S.letraTipo); aplicarTema(); aparienciaCambiada(); render(); return; }
+    if (d.patron) { S.patron = d.patron; store.set('patron', S.patron); aplicarTema(); aparienciaCambiada(); render(); return; }
+    if (d.estiloico) { S.estiloIco = d.estiloico; store.set('estiloIco', S.estiloIco); aplicarTema(); aparienciaCambiada(); render(); toast('Iconos: ' + ESTILOS_ICO[d.estiloico]); return; }
+    if (d.tamletra) { S.tamLetra = d.tamletra; store.set('tamLetra', S.tamLetra); aplicarTema(); aparienciaCambiada(); render(); return; }
+    if (d.color) { S.color = d.color; store.set('color', S.color); aplicarTema(); aparienciaCambiada(); render(); toast('Color: ' + COLORES[d.color].n); return; }
     if (d.member) {
       const mb = (CFG.miembros || []).find(x => x.nombre === d.member);
       if (mb && respuestasOK() && S.origen !== 'ejemplo') {
@@ -7364,7 +7453,7 @@
         ], {}, (v) => enviarCol('propuesta', 'v:' + nuevoId(), 'add', v, '¡Propuesta! Ya podéis votar 🗳️')); break;
       case 't-vibrar': S.vibrar = S.vibrar === false; store.set('vibrar', S.vibrar); vibrar(); render(); break;
       case 't-sonidos': S.sonidos = S.sonidos === false; store.set('sonidos', S.sonidos); if (S.sonidos && window.ARTE) ARTE.sonido('acorde'); render(); break;
-      case 't-deco': S.decoracion = S.decoracion === false; store.set('decoracion', S.decoracion); aplicarTema(); render(); break;
+      case 't-deco': S.decoracion = S.decoracion === false; store.set('decoracion', S.decoracion); aplicarTema(); aparienciaCambiada(); render(); break;
       case 'solo-mio': S.soloMio = !S.soloMio; store.set('soloMio', S.soloMio); render(); toast(S.soloMio ? 'Solo lo de tu instrumento' : 'Todo el material'); break;
       case 'hist-mas': S.histMax = (S.histMax || 80) + 100; renderPanel(true); break;
       case 'reenviar': {
@@ -7716,7 +7805,7 @@
       case 'pin-quitar': S.pin = ''; try { localStorage.removeItem('resakon:pin'); } catch { /* nada */ } render(); toast('Edición desactivada'); break;
       case 'quitar-fondo':
         try { localStorage.removeItem('resakon:fondo'); } catch { /* nada */ }
-        BD.del('fondo').catch(() => {}); if (fondoURL && fondoURL.startsWith('blob:')) URL.revokeObjectURL(fondoURL); fondoURL = null; store.set('hayFondo', false);
+        BD.del('fondo').catch(() => {}); if (fondoURL && fondoURL.startsWith('blob:')) URL.revokeObjectURL(fondoURL); fondoURL = null; store.set('hayFondo', false); subirFondo('');
         aplicarFondo(); render(); toast('Fondo quitado'); break;
       case 'push':
         if (estadoPush() === 'activo' && S.perfil.push !== false) desactivarPush();
