@@ -2156,3 +2156,10 @@ body:has(.gcan-it.arrastrando) { user-select: none; -webkit-user-select: none; }
 .perm-h { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; }
 .perm-h small { display: block; color: var(--muted); font-size: 12px; }
 .perm-ch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+/* Icono de temporada */
+.icos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 8px 0 4px; }
+.ico-it { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 16px; background: var(--bg-2); border: 2px solid var(--line); color: inherit; font: inherit; cursor: pointer; text-align: center; }
+.ico-it img { width: 64px; height: 64px; border-radius: 30%; box-shadow: 0 4px 10px rgba(0,0,0,.18); }
+.ico-it b { font-size: 13px; line-height: 1.15; }
+.ico-it small { font-size: 11px; color: var(--muted); line-height: 1.2; }
+.ico-it.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-2)); }

@@ -5156,8 +5156,12 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 70;
+  const APP_V = 71;
   const NOVEDADES = [
+    { v: 71, fecha: '2026-12-21', titulo: 'Me disfrazo según la época', items: [
+      ['🎄', 'El icono de la app cambia por temporadas: Navidad, Año nuevo, Reyes, Fallas, Pascua, Sant Joan, verano, Halloween y el aniversario de la banda.', ''],
+      ['🦝', 'Puedes dejarlo en automático, ponerlo siempre normal o elegir tu disfraz favorito en Yo → Apariencia.', ''],
+    ] },
     { v: 70, fecha: '2026-12-21', titulo: 'Fondos nuevos y permisos', items: [
       ['🎬', '15 fondos nuevos en Yo → Apariencia: cine clásico, fantasía épica y nuestro rock. Toca uno y listo (también se guarda en la web).', ''],
       ['🔑', 'Samuel puede dar a cada miembro el permiso que quiera: calendario, canciones y carpetas, o caja y cuotas. Cada uno firma con su contraseña.', ''],
@@ -5731,6 +5735,61 @@
   ];
   const GRUPOS_FONDO = [['cine', '🎬 Cine clásico'], ['fantasia', '📚 Fantasía épica'], ['rock', '🎸 Nuestro rock']];
   const rutaFondo = (k) => `img/fondos/${k}.jpg`;
+  /* ---------- 🦝 Icono de temporada: Cerati Jr. se disfraza según la época ---------- */
+  const ICONOS_TEMP = [
+    ['navidad', 'Navidad', '🎄', '1–30 dic'], ['anonuevo', 'Año nuevo', '🥂', '31 dic–2 ene'], ['reyes', 'Reyes', '👑', '3–6 ene'],
+    ['sanvalentin', 'San Valentín', '💘', '12–14 feb'], ['fallas', 'Fallas', '🔥', '1–19 mar'], ['pascua', 'Pascua', '🪁', 'Semana Santa y Pascua'],
+    ['santjoan', 'Sant Joan', '🎆', '20–24 jun'], ['verano', 'Verano', '☀️', 'julio y agosto'], ['halloween', 'Halloween', '🎃', '27 oct–1 nov'],
+    ['aniversario', 'Aniversario', '🎉', 'el día del primer ensayo y 2 más']];
+  function domingoPascua(y) {   // algoritmo de Meeus/Butcher (calendario gregoriano)
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(y, mes - 1, dia);
+  }
+  function temporadaDe(fecha) {
+    const f = fecha || new Date(), d = new Date(f.getFullYear(), f.getMonth(), f.getDate()), y = d.getFullYear(), md = (d.getMonth() + 1) * 100 + d.getDate();
+    const pe = S.data ? primerEnsayo() : '';
+    if (pe && y > +pe.slice(0, 4)) { const dif = Math.round((d - new Date(y, +pe.slice(5, 7) - 1, +pe.slice(8, 10))) / 864e5); if (dif >= 0 && dif <= 2) return 'aniversario'; }
+    if (md >= 1231 || md <= 102) return 'anonuevo';
+    if (md >= 1201) return 'navidad';
+    if (md >= 103 && md <= 106) return 'reyes';
+    if (md >= 212 && md <= 214) return 'sanvalentin';
+    if (md >= 301 && md <= 319) return 'fallas';
+    const dp = Math.round((d - domingoPascua(y)) / 864e5); if (dp >= -3 && dp <= 8) return 'pascua';
+    if (md >= 620 && md <= 624) return 'santjoan';
+    if (md >= 701 && md <= 831) return 'verano';
+    if (md >= 1027 && md <= 1101) return 'halloween';
+    return 'normal';
+  }
+  const iconoValido = (k) => k === 'normal' || ICONOS_TEMP.some(x => x[0] === k);
+  const iconoElegido = () => { const k = !S.iconoApp || S.iconoApp === 'auto' ? temporadaDe() : S.iconoApp; return iconoValido(k) ? k : 'normal'; };
+  const rutaIcono = (k) => k === 'normal' ? 'img/icon-192.png' : `img/iconos/${k}.png`;
+  const nombreIcono = (k) => k === 'normal' ? 'Normal' : ((ICONOS_TEMP.find(x => x[0] === k) || [])[1] || k);
+  let iconoPuesto = '';
+  function aplicarIcono() {
+    const k = iconoElegido();
+    if (k === iconoPuesto) return;
+    iconoPuesto = k;
+    document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => { l.href = rutaIcono(k); });
+    const P = plugin('IconoResakon');
+    if (P && P.poner) P.poner({ nombre: k }).catch(() => {});
+    // Cerati avisa una vez cada temporada (solo en automático)
+    if (k !== 'normal' && (S.iconoApp || 'auto') === 'auto' && S.perfil.nombre) {
+      const id = k + '-' + new Date().getFullYear();
+      if (store.get('iconoAvisado', '') !== id) {
+        store.set('iconoAvisado', id);
+        setTimeout(() => toast(`🦝 Me he vestido de ${nombreIcono(k)}${isNative ? ': el icono de la app cambia cuando salgas de ella' : ': mira el icono de la pestaña'}`), 2500);
+      }
+    }
+  }
+  function galeriaIconos() {
+    const sel = S.iconoApp || 'auto', hoy = temporadaDe();
+    const it = (k, img, t, sub) => `<button class="ico-it ${sel === k ? 'on' : ''}" data-iconoapp="${k}" aria-label="Icono: ${esc(t)}"><img src="${rutaIcono(img)}" alt="" loading="lazy"><b>${esc(t)}</b><small>${esc(sub)}</small></button>`;
+    return `<div class="section-label" style="margin-top:18px"><span>🦝 Icono de la app</span></div>
+      <p class="hint" style="margin-top:0">Cerati Jr. se disfraza según la época. ${isNative ? 'El icono cambia cuando sales de la app; en algunos móviles el acceso de la pantalla de inicio se recoloca o hay que volver a ponerlo desde el cajón de apps.' : 'En la web cambia el icono de la pestaña; el de la pantalla de inicio del iPhone no se puede cambiar una vez añadido.'}</p>
+      <div class="icos">${it('auto', hoy, 'Automático', 'Ahora: ' + nombreIcono(hoy))}${it('normal', 'normal', 'Normal', 'Todo el año')}${ICONOS_TEMP.map(([k, n, e, f]) => it(k, k, e + ' ' + n, f)).join('')}</div>`;
+  }
   function galeriaFondos() {
     return `<div class="section-label"><span>Fondos de Resakon</span><small>${FONDOS_APP.length}</small></div>
       ${GRUPOS_FONDO.map(([g, t]) => `<p class="fapp-g">${t}</p><div class="fapp">${FONDOS_APP.filter(f => f[2] === g).map(([k, n]) => `<button class="fapp-it ${fondoURL === rutaFondo(k) ? 'on' : ''}" data-fondoapp="${k}" aria-label="Fondo: ${esc(n)}"><img src="img/fondos/mini/${k}.jpg" alt="" loading="lazy"><span>${esc(n)}</span></button>`).join('')}</div>`).join('')}
@@ -5749,7 +5808,7 @@
   /* ---------- Personalización y chat leído también en la hoja ----------
      En la navegación privada del iPhone (y si alguien borra datos) el móvil lo olvida todo al cerrar.
      Así, al volver a entrar, la app recupera tu tema, colores, letra, fondo y hasta dónde leíste el chat. */
-  const AP_CLAVES = { tema: 's', color: 's', tamLetra: 's', letraTipo: 's', patron: 's', estiloIco: 's', estilo: 's', velo: 'n', decoracion: 'b' };
+  const AP_CLAVES = { tema: 's', color: 's', tamLetra: 's', letraTipo: 's', patron: 's', estiloIco: 's', estilo: 's', velo: 'n', decoracion: 'b', iconoApp: 's' };
   let tAp = null, apRevisado = false;
   function aparienciaCambiada() { store.set('aparLocal', 1); clearTimeout(tAp); tAp = setTimeout(subirApariencia, 4000); }
   function aparienciaActual() { const o = {}; Object.keys(AP_CLAVES).forEach(k => { o[k] = S[k]; }); o.inst = S.perfil.inst || ''; return JSON.stringify(o); }
@@ -5771,7 +5830,7 @@
       }
       if (typeof o.inst === 'string' && o.inst && INSTR_BY_ID[o.inst] && !S.perfil.inst) { S.perfil.inst = o.inst; guardarPerfil(); }
       store.set('aparLocal', 1); store.set('aparSubida', r);
-      if (algo) { aplicarTema(); aplicarFondo(); }
+      if (algo) { aplicarTema(); aplicarFondo(); aplicarIcono(); }
     }
     const f = (S.fondoRemoto || {})[yo];
     if (f && /^img\/fondos\/[a-z0-9-]+\.jpg$/.test(f) && !fondoURL && !store.get('fondoLocal', 0)) {
@@ -6384,6 +6443,7 @@
     letraTipo: store.get('letraTipo', 'resakon'),
     patron: store.get('patron', 'ninguno'),
     estiloIco: store.get('estiloIco', 'degradado'),
+    iconoApp: store.get('iconoApp', 'auto'),     // icono de temporada: 'auto', 'normal' o uno fijo
     estilo: store.get('estilo', 'normal'),
     vibrar: store.get('vibrar', true),
     sonidos: store.get('sonidos', true),
@@ -6722,6 +6782,7 @@
       : `<button class="btn sec" data-act="fondo">Elegir una foto de la galería</button>
          <p class="hint">Por ejemplo, una foto de la banda o del local.</p>`}
       ${galeriaFondos()}
+      ${galeriaIconos()}
 
 `,
       seguridad: `      ${!esAdmin() && esCoord(S.perfil.nombre) ? `<div class="section-label"><span>🔑 Tus permisos</span></div><div class="row"><div class="rt">${permisosDe(S.perfil.nombre).map(p => { const x = PERMISOS.find(y => y[0] === p); return x ? x[1] + ' ' + x[2] : ''; }).join(' · ')}<small>Te los ha dado ${esc(ADMIN())}. Firmas esos cambios con tu contraseña (te la pide como mucho cada ${MIN_FIRMA} min).</small></div></div>` : ''}${puedeCal() ? `<div class="section-label"><span>Calendario</span></div>
@@ -7085,6 +7146,7 @@
 
   /* ---------------- Render ---------------- */
   function render() {
+    try { aplicarIcono(); } catch (e) { /* nada */ }
     const main = $('#main');
     const bloq = (S.candado || S.perfil.nombre) ? quienBloqueado() : null;
     if (bloq) {
@@ -7363,6 +7425,7 @@
     if (d.sdf) { const B = S.sdBorr; if (!B) return; if (B.sel.has(d.sdf)) B.sel.delete(d.sdf); else B.sel.add(d.sdf); vibrar(6); pintarSemDisp(); return; }
     if (d.ir) { const re = IR_TEXTO[d.ir]; const l = [...document.querySelectorAll('#panel .section-label')].find(x => re.test(x.textContent)); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (d.fondoapp) { ponerFondoApp(d.fondoapp); return; }
+    if (d.iconoapp) { S.iconoApp = d.iconoapp === 'auto' || iconoValido(d.iconoapp) ? d.iconoapp : 'auto'; store.set('iconoApp', S.iconoApp); aplicarIcono(); aparienciaCambiada(); renderPanel(); toast(S.iconoApp === 'auto' ? `🦝 Icono automático (ahora: ${nombreIcono(temporadaDe())})` : `🦝 Icono: ${nombreIcono(S.iconoApp)}${isNative ? ' · cambia al salir de la app' : ''}`); return; }
     if (d.rol) { guardarRol(d.rol, !esCoord(d.rol)); return; }
     if (d.permt) { const [n, k] = d.permt.split('|'); const B = S.permBorr = S.permBorr || {}; const l = (B[n] || permisosDe(n)).slice(); const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); B[n] = l; renderPanel(); return; }
     if (d.permx) { delete (S.permBorr || {})[d.permx]; renderPanel(); return; }
@@ -8053,7 +8116,7 @@
       else App.exitApp();
     });
     // Al volver a la app, refresca los datos
-    App.addListener('appStateChange', ({ isActive }) => { if (isActive) { vaciarCola().catch(() => {}); if (urlsOK()) cargar(false); comprobarVersion(); } });
+    App.addListener('appStateChange', ({ isActive }) => { if (isActive) { vaciarCola().catch(() => {}); if (urlsOK()) cargar(false); comprobarVersion(); aplicarIcono(); } });
   }
   document.addEventListener('input', (e) => {
     const id = e.target.dataset && e.target.dataset.fuerza; if (!id) return;
@@ -8095,5 +8158,5 @@
   setInterval(() => { if (enCola()) vaciarCola().catch(() => {}).finally(() => render()); }, 60000);
   window.addEventListener('offline', () => render());
   if (isNative) setTimeout(prepararAccionesAvisos, 300);   // pronto, para recoger el botón pulsado si la app estaba cerrada
-  window.__resakon = { S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle, planHoy, programarAvisos };
+  window.__resakon = { temporadaDe, S, parseCSV, normalizar, parseFecha, Tuner, Metro, durSeg, duracionSet, abrirDetalle, planHoy, programarAvisos };
 })();

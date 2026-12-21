@@ -512,6 +512,12 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - Nunca se delega: añadir miembros, contraseñas, dar permisos y anular cambios. Los antiguos «coordinadores» de la v69 conservan calendario + canciones.
 - Todos tienen que tener la app actualizada (v70 o más) para ver lo que haga alguien con permisos.
 
+### 🦝 Icono de temporada
+Cerati Jr. se disfraza según la época y el icono de la app cambia solo (en **Yo → Apariencia → Icono de la app** se puede dejar en *Automático*, poner siempre el *Normal* o fijar uno):
+- 🎄 Navidad (1–30 dic) · 🥂 Año nuevo (31 dic–2 ene) · 👑 Reyes (3–6 ene) · 💘 San Valentín (12–14 feb) · 🔥 Fallas (1–19 mar) · 🪁 Pascua (de Jueves Santo al lunes de Sant Vicent) · 🎆 Sant Joan (20–24 jun) · ☀️ Verano (julio y agosto) · 🎃 Halloween (27 oct–1 nov) · 🎉 Aniversario de la banda (el día del primer ensayo y los 2 siguientes).
+- **Android:** el icono cambia cuando sales de la app (no mientras la usas). Según el móvil, el acceso de la pantalla de inicio se actualiza solo, se recoloca o hay que volver a arrastrarlo desde el cajón de apps. Lo mismo puede pasar la primera vez al actualizar a esta versión.
+- **Web / iPhone:** cambia el icono de la pestaña, pero el icono ya añadido a la pantalla de inicio del iPhone no se puede cambiar (es una limitación de Apple).
+
 ### 🎬 Fondos de la app
 En **Yo → Apariencia → Fondo** hay 15 fondos dibujados para la app, en tres grupos: 🎬 Cine clásico (cine negro, oeste, ciencia ficción retro, gran musical, cine mudo), 📚 Fantasía épica (inspirados en los mundos de Brandon Sanderson: ceniza y bruma, tormenta de luz, mesetas, mar de polvo de estrellas) y 🎸 Nuestro rock (neón ochentero, garaje, rock gótico, carretera, psicodélico, escenario). Son diseños originales «en el espíritu de», sin carteles, portadas ni logos reales. Se tocan y se ponen; también se guardan en la hoja, así que en la web (incluso en navegación privada) vuelven solos.
 
