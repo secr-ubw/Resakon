@@ -503,11 +503,17 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
 
-### ⭐ Coordinadores (un nivel por debajo de Samuel)
-- En **Banda → Logros y control → Control maestro → ⭐ Coordinadores**, Samuel activa el interruptor de quien quiera (tiene que haber creado ya su contraseña). Se firma con la contraseña maestra y queda en el Historial.
-- Un coordinador puede **crear, cambiar y borrar ensayos y conciertos**, **gestionar canciones (añadir, editar, quitar, ordenar) y carpetas**, crear el ensayo desde la votación de fechas o desde «¿Cuándo ensayamos?», y armar el setlist. Firma con **su propia contraseña**.
-- No puede: tocar miembros, quitar contraseñas, la caja/cuotas, cerrar sesiones, anular cambios ni dar rangos. Todo lo que hace se puede anular desde el Control maestro.
-- Para quitar el rango, el mismo interruptor. Todos tienen que tener la app actualizada (v69 o más) para ver los cambios de un coordinador.
+### 🔑 Permisos (Samuel elige quién puede qué)
+- En **Banda → Logros y control → 🔑 Permisos** (o desde Control maestro), Samuel ve a cada miembro con tres botones: **📅 Calendario**, **🎵 Canciones y carpetas** y **💶 Caja y cuotas**. Marca los que quiera y pulsa **Guardar**: se firma con la contraseña maestra y queda en el Historial. Para quitarlos, se desmarcan y se guarda.
+- 📅 Calendario: crear, cambiar y borrar ensayos y conciertos, crear el ensayo desde la votación de fechas o «¿Cuándo ensayamos?».
+- 🎵 Canciones y carpetas: añadir, editar, quitar y ordenar canciones, carpetas y armar el setlist.
+- 💶 Caja y cuotas: apuntar entradas y gastos, marcar compras y confirmar cuotas pagadas (configurar el importe de la cuota sigue siendo solo de Samuel).
+- Quien tenga permisos firma con **su propia contraseña** y lo ve en Yo → Seguridad («🔑 Tus permisos»). La persona tiene que haber creado antes su contraseña.
+- Nunca se delega: añadir miembros, contraseñas, dar permisos y anular cambios. Los antiguos «coordinadores» de la v69 conservan calendario + canciones.
+- Todos tienen que tener la app actualizada (v70 o más) para ver lo que haga alguien con permisos.
+
+### 🎬 Fondos de la app
+En **Yo → Apariencia → Fondo** hay 15 fondos dibujados para la app, en tres grupos: 🎬 Cine clásico (cine negro, oeste, ciencia ficción retro, gran musical, cine mudo), 📚 Fantasía épica (inspirados en los mundos de Brandon Sanderson: ceniza y bruma, tormenta de luz, mesetas, mar de polvo de estrellas) y 🎸 Nuestro rock (neón ochentero, garaje, rock gótico, carretera, psicodélico, escenario). Son diseños originales «en el espíritu de», sin carteles, portadas ni logos reales. Se tocan y se ponen; también se guardan en la hoja, así que en la web (incluso en navegación privada) vuelven solos.
 
 ### 🔐 Contraseña para firmar: cada 15 minutos
 Samuel (y los coordinadores) solo tienen que poner la contraseña para firmar **una vez cada 15 minutos** en ese móvil, aunque cierren y abran la app. Si pones la contraseña al entrar, ya cuenta para esos 15 minutos. Además, si haces dos cambios muy seguidos, la app espera a que el primero quede apuntado antes de firmar el segundo, para que nunca se rompa la cadena de firmas.
