@@ -539,10 +539,11 @@
       claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
     };
     // Coordinadores: Samuel les da el rango (firmado) y ellos firman con SU contraseña, en su propia cadena
-    const esGestor = (n) => n === admin || roles[n] === 'coord';
+    // Permisos: cal = calendario, can = canciones y carpetas, caja = caja y cuotas
+    const esGestor = (n, perm) => n === admin || (!!roles[n] && roles[n].includes(perm));
     const firmaDe = (n, d) => {
       if (n === admin) return firmaAdmin(d);
-      if (roles[n] !== 'coord') return false;
+      if (!roles[n] || !roles[n].length) return false;
       const c = claves[n];
       if (!d || !c || !c.v || !d.a || !d.av) return false;
       if (sha256(d.a) !== c.v) { falloFirma = true; return false; }
@@ -567,19 +568,23 @@
         if (d && firmaAdmin(d)) { ok(r); cierreGlobal = Math.max(cierreGlobal, Number(d.desde) || r.t); }
       } else if (r.tipo === 'rol' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
-        if (r.ensayo && r.ensayo !== admin && firmaAdmin(d)) { ok(r); if (r.respuesta === 'coord') roles[r.ensayo] = 'coord'; else delete roles[r.ensayo]; }
-      } else if (r.tipo === 'evento' && esGestor(r.nombre)) {
+        if (r.ensayo && r.ensayo !== admin && firmaAdmin(d)) {
+          ok(r);
+          const p = r.respuesta === 'coord' ? ['cal', 'can'] : r.respuesta === 'perm' && Array.isArray(d.p) ? d.p.filter(x => ['cal', 'can', 'caja'].includes(x)) : [];
+          if (p.length) roles[r.ensayo] = [...new Set(p)]; else delete roles[r.ensayo];
+        }
+      } else if (r.tipo === 'evento' && esGestor(r.nombre, 'cal')) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
-      } else if (r.tipo === 'cancionapp' && esGestor(r.nombre)) {
+      } else if (r.tipo === 'cancionapp' && esGestor(r.nombre, 'can')) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
       } else if (r.tipo === 'miembro' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d) && ok(r)) miembrosOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, k: claveFila(r) });
-      } else if (r.tipo === 'caja' && r.nombre === admin) {
+      } else if (r.tipo === 'caja' && esGestor(r.nombre, 'caja')) {
         const d = leerJSON(r.detalle);
-        if (r.ensayo && firmaAdmin(d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
+        if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
       } else if (r.tipo === 'anular' && r.nombre === admin) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaAdmin(d)) {
@@ -600,7 +605,7 @@
     };
     for (const r of todas) {
       if (!probar(r)) { aparcadas.push(r); continue; }
-      if (aparcadas.length && esGestor(r.nombre)) desaparcar();
+      if (aparcadas.length && (r.nombre === admin || roles[r.nombre])) desaparcar();
     }
     return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
   }
@@ -766,8 +771,14 @@
     });
   }
   // Firma de quien gestiona: Samuel con la maestra, o un coordinador con la suya
-  const esCoord = (n) => !!n && n !== ADMIN() && (S.roles || {})[n] === 'coord';
+  const PERMISOS = [['cal', '📅', 'Calendario', 'Crear, cambiar y borrar ensayos y conciertos'], ['can', '🎵', 'Canciones y carpetas', 'Setlist, orden, letras y repertorio'], ['caja', '💶', 'Caja y cuotas', 'Apuntar dinero, compras y cuotas pagadas']];
+  const permisosDe = (n) => n === ADMIN() ? PERMISOS.map(p => p[0]) : ((S.roles || {})[n] || []);
+  const tienePerm = (n, p) => !!n && permisosDe(n).includes(p);
+  const esCoord = (n) => !!n && n !== ADMIN() && permisosDe(n).length > 0;
   const firmaGestor = () => firmaMaestra(null, esAdmin() ? ADMIN() : S.perfil.nombre);
+  const puedeCal = () => tienePerm(S.perfil.nombre, 'cal') && respuestasOK();
+  const puedeCan = () => tienePerm(S.perfil.nombre, 'can') && respuestasOK();
+  const puedeCaja = () => tienePerm(S.perfil.nombre, 'caja') && respuestasOK();
   async function firmaMaestra(estado, quien) {
     const admin = quien || ADMIN();
     if (!estado) {
@@ -799,6 +810,34 @@
     recordarPw(admin, pw);
     if (!estado) S.firmaPend = { q: admin, n: adm.n + 1, t: Date.now() };
     return { a, av: sha256(await pruebaClave(pw, admin, adm.n + 1)) };
+  }
+  /* ---------- 🔑 Permisos: Samuel elige qué puede gestionar cada miembro ---------- */
+  function seccionPermisos() {
+    if (!esAdmin()) return '<p class="empty-state">Solo ' + esc(ADMIN()) + ' puede dar permisos.</p>';
+    const ms = (CFG.miembros || []).filter(m => m.nombre !== ADMIN()), cl = S.claves || {};
+    const B = S.permBorr = S.permBorr || {};
+    return `<h1 class="h-title" style="margin:6px 0 4px">Permisos</h1>
+      <p class="hint" style="margin-top:0">Da a cada miembro el poder que quieras. Quien tenga un permiso firma esos cambios con <b>su</b> contraseña; todo sale en el Historial y lo puedes anular. Lo que nunca se puede delegar: miembros, contraseñas, dar permisos y anular cambios.</p>
+      <div class="perm-ley">${PERMISOS.map(([k, e, t, d]) => `<div><b>${e} ${esc(t)}</b><small>${esc(d)}</small></div>`).join('')}</div>
+      ${ms.map(m => {
+        const n = m.nombre, act = permisosDe(n), sel = B[n] || act, cambia = B[n] && B[n].slice().sort().join() !== act.slice().sort().join(), cv = (cl[n] || {}).v;
+        return `<div class="perm-it ${cambia ? 'cambia' : ''}"><div class="perm-h">${avatar(n, 34)}<div class="rt"><b>${esc(apodoDe(n))}</b><small>${act.length ? act.map(p => (PERMISOS.find(x => x[0] === p) || [])[2]).join(' · ') : 'Sin permisos'}${cv ? '' : ' · aún no tiene contraseña'}</small></div></div>
+          <div class="perm-ch">${PERMISOS.map(([k, e, t]) => `<button class="chip-f ${sel.includes(k) ? 'on' : ''}" data-permt="${esc(n)}|${k}" ${cv ? '' : 'disabled'}>${e} ${esc(t)}</button>`).join('')}</div>
+          ${cambia ? `<div class="btns2" style="margin-top:8px"><button class="btn sec" data-permx="${esc(n)}">Deshacer</button><button class="btn" data-permg="${esc(n)}">Guardar</button></div>` : ''}</div>`;
+      }).join('')}
+      <p class="hint">Para dar permisos, la persona tiene que haber creado antes su contraseña (al entrar en la app). Los demás miembros tienen que tener la app actualizada para ver lo que haga.</p>`;
+  }
+  async function guardarPermisos(nombre) {
+    if (!esAdmin() || S.guardando) return;
+    const p = (S.permBorr || {})[nombre]; if (!p) return;
+    try {
+      const f = await firmaMaestra(); S.guardando = true;
+      setSesion(ADMIN(), f.av, true);
+      await enviarRespuesta({ tipo: 'rol', ensayo: nombre, respuesta: p.length ? 'perm' : 'quitar', detalle: JSON.stringify({ p, ...f }) });
+      procesarRespuestas(); delete S.permBorr[nombre];
+      toast(p.length ? `🔑 Permisos de ${apodoDe(nombre)} guardados` : `${apodoDe(nombre)} ya no tiene permisos`);
+    } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
+    S.guardando = false; renderPanel(); render();
   }
   async function guardarRol(nombre, on) {
     if (!esAdmin() || S.guardando) return;
@@ -923,7 +962,7 @@
       case 'prep': { const d = leerJSON(r.detalle) || {}; const q = d.t || String(d.k || '').replace(/-/g, ' '); return ({ add: `añadió «${q}» al material de`, del: `quitó «${q}» del material de`, listo: `marcó como listo «${q}» para`, pendiente: `desmarcó «${q}» para`, llevo: `se apuntó a llevar «${q}» a`, suelto: `dejó de llevar «${q}» a` }[R] || 'cambió el material de') + ' ' + nombreEvento(r.ensayo); }
       case 'voz': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una nota de voz' : `dejó una nota de voz${d.t ? ' («' + d.t + '»)' : ''} en ${r.ensayo.startsWith('c:') ? ((cancion(r.ensayo.slice(2)) || {}).titulo || 'una canción') : nombreEvento(r.ensayo)}`; }
       case 'profe': return R === 'si' ? `se ofreció a enseñarle «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}` : `ya no le enseña «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}`;
-      case 'rol': return R === 'coord' ? `hizo coordinador a ${r.ensayo}` : `quitó el rango de coordinador a ${r.ensayo}`;
+      case 'rol': { const d = leerJSON(r.detalle) || {}; const p = R === 'coord' ? ['cal', 'can'] : R === 'perm' && Array.isArray(d.p) ? d.p : []; return p.length ? `dio permisos a ${r.ensayo}: ${p.map(x => (PERMISOS.find(y => y[0] === x) || [])[2] || x).join(', ')}` : `quitó los permisos a ${r.ensayo}`; }
       case 'semdisp': return R === 'no' ? 'dijo que esta semana no puede ensayar' : `dijo qué días le viene bien ensayar (${String(r.detalle || '').split(',').filter(Boolean).length} franjas)`;
       case 'valora': return `contó qué tal fue ${nombreEvento(r.ensayo)} (${(CARAS[(parseInt(R, 10) || 3) - 1] || [])[1] || ''})`;
       case 'viaje': { const d = leerJSON(r.detalle) || {}; return (R === 'coche' ? `lleva coche (${d.plazas || '?'} plazas) a` : R === 'con' ? `va con ${d.con || '?'} a` : R === 'necesito' ? 'necesita que le lleven a' : 'va por su cuenta a') + ' ' + nombreEvento(r.ensayo); }
@@ -1026,10 +1065,7 @@
     const ed = S.mbEdit && ms.find(m => m.nombre === S.mbEdit);
     const form = S.mbEdit !== undefined && S.mbEdit !== null;
     return `<h1 class="h-title" style="margin:6px 0 4px">Control maestro</h1>
-      <div class="section-label"><span>⭐ Coordinadores</span><small>un nivel por debajo de ti</small></div>
-      <p class="hint" style="margin-top:0">Pueden crear, cambiar y borrar ensayos y conciertos, y gestionar las canciones y carpetas. No pueden tocar miembros, contraseñas, la caja ni dar rangos. Firman con su propia contraseña y todo queda en el Historial (y lo puedes anular).</p>
-      ${ms.filter(m => m.nombre !== ADMIN()).map(m => { const on = esCoord(m.nombre), cv = (cl[m.nombre] || {}).v; return `<div class="row">${avatar(m.nombre, 32)}<div class="rt">${esc(apodoDe(m.nombre))}<small>${on ? '⭐ Coordinador' : 'Miembro'}${cv ? '' : ' · aún sin contraseña'}</small></div>
-        <button class="switch ${on ? 'on' : ''}" data-rol="${esc(m.nombre)}" ${!on && !cv ? 'disabled' : ''} aria-label="Coordinador: ${esc(m.nombre)}"></button></div>`; }).join('')}
+      <button class="row prep-link" data-sec="permisos"><div class="rt">🔑 Permisos de los miembros<small>${Object.keys(S.roles || {}).length ? Object.keys(S.roles).map(n => esc(apodoDe(n))).join(', ') + ' con permisos' : 'Elige quién puede gestionar el calendario, las canciones o la caja'}</small></div><span>›</span></button>
       <div class="section-label"><span>Miembros de la banda</span><small>${ms.length}</small></div>
       ${ms.map(m => `<div class="row">${avatar(m.nombre, 36)}
         <div class="rt">${esc(m.nombre)}${m.apodo ? ` <small style="display:inline">(${esc(m.apodo)})</small>` : ''}<small>${esc(m.rol || '')}${m.inst ? ' · ' + esc((INSTR.find(i => i.id === m.inst) || {}).label || m.inst) : ''}</small></div>
@@ -1913,7 +1949,7 @@
     const pend = lista.filter(it => !compraHecha(it));
     const hechas = lista.filter(it => compraHecha(it)).sort((a, b) => (compraHecha(b).fecha || '').localeCompare(compraHecha(a).fecha || '')).slice(0, 5);
     const total = pend.reduce((t, it) => t + (Number(it.precio) || 0), 0);
-    const admin = esAdmin(), yo = S.perfil.nombre;
+    const admin = puedeCaja(), yo = S.perfil.nombre;
     return `<div class="section-label"><span>Cosas por comprar</span><span>${pend.length}</span></div>
       ${pend.length ? `<div class="compras">${pend.map(it => `<div class="compra ${it.urgente ? 'urgente' : ''}">
           <div class="post-t"><b>${it.urgente ? '🔥 ' : ''}${esc(it.que)}</b><small>${it.precio ? 'Aprox. ' + euros(Number(it.precio)) + ' · ' : ''}lo pide ${esc(apodoDe(it.autor))}${it.nota ? ' · ' + esc(it.nota) : ''}</small></div>
@@ -1948,7 +1984,7 @@
       const imp = parseFloat(String(v.precio).replace(',', '.'));
       if (!(imp > 0)) return toast('Pon lo que costó');
       try {
-        const f = await firmaMaestra(); setSesion(ADMIN(), f.av, true);
+        const f = await firmaGestor(); setSesion(S.perfil.nombre, f.av, true);
         const m = { fecha: v.fecha, concepto: 'Compra: ' + it.que, quien: v.quien, importe: -Math.round(imp * 100) / 100, compra: it.id };
         await enviarRespuesta({ tipo: 'caja', ensayo: 'k:' + it.id, respuesta: 'add', detalle: JSON.stringify({ m, ...f }) });
         toast('Comprado ✓ · apuntado en gastos'); if (window.ARTE) ARTE.sonido('nota');
@@ -1960,7 +1996,7 @@
     const it = (S.compras || []).find(x => x.id === id); if (!it) return;
     if (!confirm(`¿Deshacer la compra de «${it.que}»? Se quita el gasto de la caja y vuelve a la lista.`)) return;
     try {
-      const f = await firmaMaestra(); setSesion(ADMIN(), f.av, true);
+      const f = await firmaGestor(); setSesion(S.perfil.nombre, f.av, true);
       await enviarRespuesta({ tipo: 'caja', ensayo: 'k:' + it.id, respuesta: 'del', detalle: JSON.stringify({ m: { concepto: 'Compra: ' + it.que }, ...f }) });
       toast('Vuelve a la lista de la compra');
     } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
@@ -1977,11 +2013,11 @@
         <div class="att-list">${Object.entries(porPersona).sort((a, b) => b[1] - a[1]).map(([q, n]) => `<div class="att"><span class="att-p">${avatar(q)}<b>${esc(apodoDe(q))}</b></span><span class="chip ok">${euros(n)}</span></div>`).join('')}</div>` : ''}
       ${bloqueCompras(saldo)}
       <div class="section-label"><span>Movimientos</span></div>
-      ${esAdmin() ? `<div class="btns2" style="margin:0 0 12px"><button class="btn" data-caja="nuevo-in">+ Entra dinero</button><button class="btn sec" data-caja="nuevo-out">− Gasto</button></div>` : ''}
-      ${S.caja.length ? `<div class="att-list">${S.caja.map(c => `<div class="att${esAdmin() ? ' caja-ed' : ''}" ${esAdmin() ? `data-caja="${esc(c.id)}" role="button"` : ''}><span><b>${esc(c.concepto || '—')}</b><small>${c.fecha ? esc(fmt(toDate(c.fecha), { day: 'numeric', month: 'short', year: 'numeric' })) : ''}${c.quien ? ' · ' + esc(apodoDe(c.quien)) : ''}</small></span>
-        <span class="importe ${c.importe < 0 ? 'neg' : 'pos'}">${c.importe > 0 ? '+' : ''}${euros(c.importe)}${esAdmin() ? ' <span class="caja-lapiz">✎</span>' : ''}</span></div>`).join('')}</div>
-        ${esAdmin() ? '<p class="hint">Toca un movimiento para cambiarlo o borrarlo. Solo tú puedes: se firma con tu contraseña maestra y queda en el Historial.</p>' : ''}`
-      : `<p class="empty-state">Aún no hay movimientos.${esAdmin() ? ' Apunta el primero con los botones de arriba.' : ` ${esc(ADMIN())} los apunta desde la app.`}</p>`}`;
+      ${puedeCaja() ? `<div class="btns2" style="margin:0 0 12px"><button class="btn" data-caja="nuevo-in">+ Entra dinero</button><button class="btn sec" data-caja="nuevo-out">− Gasto</button></div>` : ''}
+      ${S.caja.length ? `<div class="att-list">${S.caja.map(c => `<div class="att${puedeCaja() ? ' caja-ed' : ''}" ${puedeCaja() ? `data-caja="${esc(c.id)}" role="button"` : ''}><span><b>${esc(c.concepto || '—')}</b><small>${c.fecha ? esc(fmt(toDate(c.fecha), { day: 'numeric', month: 'short', year: 'numeric' })) : ''}${c.quien ? ' · ' + esc(apodoDe(c.quien)) : ''}</small></span>
+        <span class="importe ${c.importe < 0 ? 'neg' : 'pos'}">${c.importe > 0 ? '+' : ''}${euros(c.importe)}${puedeCaja() ? ' <span class="caja-lapiz">✎</span>' : ''}</span></div>`).join('')}</div>
+        ${puedeCaja() ? '<p class="hint">Toca un movimiento para cambiarlo o borrarlo. Se firma con tu contraseña y queda en el Historial.</p>' : ''}`
+      : `<p class="empty-state">Aún no hay movimientos.${puedeCaja() ? ' Apunta el primero con los botones de arriba.' : ` ${esc(ADMIN())} los apunta desde la app.`}</p>`}`;
   }
 
   function editorCaja(id) {
@@ -2007,8 +2043,8 @@
     tipo.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; tipo.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
     const enviar = async (op, mov) => {
       try {
-        const f = await firmaMaestra();
-        setSesion(ADMIN(), f.av, true);
+        const f = await firmaGestor();
+        setSesion(S.perfil.nombre, f.av, true);
         const idMov = nuevo ? 'a:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : id;
         await enviarRespuesta({ tipo: 'caja', ensayo: idMov, respuesta: op, detalle: JSON.stringify({ m: mov, ...f }) });
         m.classList.remove('open');
@@ -2356,7 +2392,7 @@
     return `<button class="aviso aviso-cuota" data-sec="cuotas">💶 Te falta pagar la cuota de ${p.map(nombreMes).join(', ')} (${euros(imp)}). Toca para avisar a ${esc(ADMIN())} cuando la pagues.</button>`;
   }
   function seccionCuotas() {
-    const c = S.cuotaCfg, admin = esAdmin(), yo = S.perfil.nombre;
+    const c = S.cuotaCfg, admin = esAdmin(), caja = puedeCaja(), yo = S.perfil.nombre;
     if (!c) return `<h1 class="h-title" style="margin:6px 0 4px">Cuotas</h1>
       ${admin ? `<p class="hint">Pon cuánto paga cada uno al mes y desde cuándo. Cuando confirmes un pago, se apunta solo en la caja.</p><button class="btn" data-act="cuota-cfg">Configurar cuotas</button>`
         : `<p class="empty-state">${esc(ADMIN())} todavía no ha configurado las cuotas.</p>`}`;
@@ -2365,7 +2401,7 @@
       const pag = cuotaPagada(m, n), dice = cuotaDice(m, n);
       const cls = pag ? 'ok' : dice ? 'dice' : 'no';
       const sim = pag ? '✓' : dice ? '⏳' : '✗';
-      const clic = admin ? `data-cuota="${m}|${esc(n)}"` : (n === yo && !pag ? `data-cuota-yo="${m}"` : '');
+      const clic = caja ? `data-cuota="${m}|${esc(n)}"` : (n === yo && !pag ? `data-cuota-yo="${m}"` : '');
       return `<td><button class="cq ${cls}" ${clic} ${clic ? '' : 'disabled'}>${sim}</button></td>`;
     };
     const mias = yo ? cuotasPendientes(yo) : [];
@@ -2375,7 +2411,7 @@
       ${ms.includes(yo) ? (mias.length ? `<div class="aviso">Te falta: ${mias.map(m => `<b>${esc(nombreMes(m))}</b>${cuotaDice(m, yo) ? ' (avisado ⏳)' : ''}`).join(', ')}. Toca tu casilla cuando pagues para avisar a ${esc(ADMIN())}.</div>` : '<div class="aviso ok">✓ Estás al día con las cuotas.</div>') : ''}
       <div class="cuota-tabla"><table><thead><tr><th></th>${meses.map(m => `<th>${esc(nombreMes(m).slice(0, 3))}<small>${totalMes(m)}/${ms.length}</small></th>`).join('')}</tr></thead>
         <tbody>${ms.map(n => `<tr><th>${avatar(n, 26)}<span>${esc(apodoDe(n))}</span></th>${meses.map(m => celda(m, n)).join('')}</tr>`).join('')}</tbody></table></div>
-      ${admin ? `<p class="hint">Toca una casilla para confirmar el pago (se suma a la caja) o quitarlo. Se firma con tu contraseña maestra.</p><button class="btn sec" data-act="cuota-cfg">Cambiar importe o meses</button>` : ''}`;
+      ${caja ? `<p class="hint">Toca una casilla para confirmar el pago (se suma a la caja) o quitarlo. Se firma con tu contraseña${admin ? ' maestra' : ''}.</p>` : ''}${admin ? `<button class="btn sec" data-act="cuota-cfg">Cambiar importe o meses</button>` : ''}`;
   }
   function configCuotas() {
     const c = S.cuotaCfg || { importe: 5, desde: mesActual(), exentos: [] };
@@ -2399,7 +2435,7 @@
     const pag = cuotaPagada(mes, nombre);
     if (!confirm(pag ? `¿Quitar el pago de ${nombre} de ${nombreMes(mes)}? Se borrará también de la caja.` : `¿Confirmar que ${nombre} ha pagado ${nombreMes(mes)} (${euros(S.cuotaCfg.importe)})? Se sumará a la caja.`)) return;
     try {
-      const f = await firmaMaestra(); setSesion(ADMIN(), f.av, true);
+      const f = await firmaGestor(); setSesion(S.perfil.nombre, f.av, true);
       const m = { fecha: isoDay(new Date()), concepto: `Cuota de ${nombreMes(mes)} · ${apodoDe(nombre)}`, quien: nombre, importe: S.cuotaCfg.importe, cuota: { mes, quien: nombre } };
       await enviarRespuesta({ tipo: 'caja', ensayo: `q:${mes}:${nombre}`, respuesta: pag ? 'del' : 'add', detalle: JSON.stringify({ m, ...f }) });
       toast(pag ? 'Pago quitado' : 'Pago confirmado 💶');
@@ -2680,6 +2716,7 @@
       equipo: ['Equipo', `${conEquipo}/${ms.length} lo han puesto`],
       prestamos: ['Préstamos', prestados ? `${prestados} cosa${prestados > 1 ? 's' : ''} prestada${prestados > 1 ? 's' : ''}` : 'Todo en su sitio'],
       pegatinas: ['Pegatinas de Cerati Jr.', 'Para mandar al grupo'],
+      permisos: ['Permisos', 'Quién puede gestionar qué'],
       semdisp: ['¿Cuándo ensayamos?', (() => { const v = semDispDe(claveSemana()); const n = Object.keys(v).length; const t = rankingSemana(claveSemana())[0]; return n ? `${n} han respondido${t ? ' · mejor: ' + fmt(t.d.d, { weekday: 'short' }) + ' ' + t.f[1].toLowerCase() : ''}` : 'Di qué días te viene bien'; })()],
       conc: ['Próximo concierto', (() => { const e = proximoConcierto(); if (!e) return 'Ninguno a la vista'; const p = prepConcierto(e); return `${p.dias === 0 ? '¡Hoy!' : p.dias === 1 ? 'Mañana' : 'En ' + p.dias + ' días'} · ${p.pct}% preparado`; })()],
       salas: ['Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`],
@@ -2699,7 +2736,7 @@
       maestro: ['Control maestro', 'Contraseñas y anular cambios']
     };
     if (!idDrive()) delete A.drive;
-    if (!esAdmin()) delete A.maestro;
+    if (!esAdmin()) { delete A.maestro; delete A.permisos; }
     // Ordenado de lo más diario a lo menos: ensayar → aprender → herramientas → hablar → bolos → dinero → control
     const GRUPOS = [
       ['musica', 'Ensayar', 'Plan del ensayo, tu semana, fechas, reto y asistencia', ['hoy', 'semdisp', 'semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
@@ -2708,7 +2745,7 @@
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
       ['bolos', 'Conciertos', 'Cuenta atrás, salas, ficha pública, redes y contactos', ['conc', 'salas', 'ficha', 'redes', 'contactos']],
       ['dinero', 'Dinero y material', 'Caja, cuotas, equipo y préstamos', ['caja', 'cuotas', 'equipo', 'prestamos']],
-      ['tu', 'Logros y control', 'Medallas, tu año, pegatinas e historial', ['logros', 'wrapped', 'pegatinas', 'historial', 'maestro']]
+      ['tu', 'Logros y control', 'Medallas, tu año, pegatinas e historial', ['logros', 'wrapped', 'pegatinas', 'historial', 'maestro', 'permisos']]
     ];
     const ico = (id) => `<span class="ico">${window.ARTE ? ARTE.ico(id) : ''}</span>`;
     // Lo que necesita tu atención ahora
@@ -2753,7 +2790,7 @@
       </div>`;
   }
   // Palabras extra para encontrar cada apartado con el buscador
-  const BUSCA_EXTRA = { semdisp: 'dias disponibilidad semana cuando ensayamos huecos lunes', pegatinas: 'stickers pegatinas cerati mapache whatsapp', conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
+  const BUSCA_EXTRA = { permisos: 'permisos poder coordinador rango privilegios', semdisp: 'dias disponibilidad semana cuando ensayamos huecos lunes', pegatinas: 'stickers pegatinas cerati mapache whatsapp', conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
   function seccionGrupo(g) {
     if (!S._banda) vistaBanda();
     const { A, GRUPOS, ahora } = S._banda;
@@ -2775,7 +2812,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id === 'pegatinas' ? seccionPegatinas() : id === 'semdisp' ? seccionSemDisp() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id === 'pegatinas' ? seccionPegatinas() : id === 'semdisp' ? seccionSemDisp() : id === 'permisos' ? seccionPermisos() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -4712,7 +4749,7 @@
     return false;
   }
   function vistaRepertorio() {
-    const cs = S.carpetas || [], total = cs.reduce((n, c) => n + c.canciones.length, 0), adm = puedeEditar();
+    const cs = S.carpetas || [], total = cs.reduce((n, c) => n + c.canciones.length, 0), adm = puedeCan();
     let h = `<div class="section-label"><span>Lo que nos sabemos${total ? ` · ${total} ${total === 1 ? 'canción' : 'canciones'}` : ''}</span>${adm ? '<small><button class="lnk" data-carp="nueva">＋ Carpeta</button></small>' : ''}</div>`;
     if (!cs.length) return h + `<div class="carp-vacio"><span>📁</span><p>${adm ? 'Crea carpetas con las canciones que os sabéis: por estilo, para fiestas, para conciertos, las de calentar…' : 'Todavía no hay carpetas. Cuando Samuel las cree, aquí verás todas las canciones que os sabéis, ordenadas por carpetas.'}</p>${adm ? '<button class="btn" data-carp="nueva">＋ Crear la primera carpeta</button>' : ''}</div>`;
     if (total > 8) h += `<div class="buscador"><input class="inp" id="buscar-rep" type="search" inputmode="search" autocomplete="off" placeholder="Buscar en todas las carpetas…" aria-label="Buscar en el repertorio" value="${esc(S.buscaRep || '')}"></div><div id="rep-res"></div>`;
@@ -4733,7 +4770,7 @@
   function seccionCarpeta(id) {
     const f = carpeta(id);
     if (!f) return '<p class="empty-state">Esta carpeta ya no existe.</p>';
-    const adm = puedeEditar();
+    const adm = puedeCan();
     return `<div class="carp-top" style="--cc:${f.color}"><span class="carp-e">${f.emoji}</span><div><h1 class="h-title" style="margin:0">${esc(f.nombre)}</h1><small>${f.canciones.length} ${f.canciones.length === 1 ? 'canción' : 'canciones'}</small></div></div>
       ${f.desc ? `<p class="hint">${esc(f.desc)}</p>` : ''}
       ${adm ? `<div class="btns2" style="margin:8px 0 12px"><button class="btn" data-carpadd="${esc(f.id)}">＋ Añadir canciones</button><button class="btn sec" data-carp="${esc(f.id)}">✎ Editar carpeta</button></div>` : ''}
@@ -4759,7 +4796,7 @@
     }
   });
   function editorCarpeta(id) {
-    if (!puedeEditar()) return toast('Solo ' + ADMIN() + ' y los coordinadores pueden cambiar las carpetas');
+    if (!puedeCan()) return toast('Solo ' + ADMIN() + ' y los coordinadores pueden cambiar las carpetas');
     const f = id === 'nueva' ? null : carpeta(id);
     formModal(f ? 'Editar carpeta' : 'Nueva carpeta', [
       { k: 'nombre', label: 'Nombre', req: true, ph: 'Ej.: Rock en español, Para fiestas…', max: 40 },
@@ -4776,7 +4813,7 @@
     }, f ? () => { if (confirm(`¿Borrar la carpeta «${f.nombre}» y su lista de ${f.canciones.length} canciones? Las canciones del setlist no se tocan.`)) { if (S.detalle && S.detalle.id === 'carpeta:' + f.id) cerrarDetalle(); guardarCarpeta('del', f.id, {}); } } : null);
   }
   function anadirACarpeta(id) {
-    const f = carpeta(id); if (!f || !puedeEditar()) return;
+    const f = carpeta(id); if (!f || !puedeCan()) return;
     const ya = new Set(f.canciones.map(c => norm(c.t)));
     const del = S.data.canciones.filter(c => !ya.has(norm(c.titulo)));
     const m = document.getElementById('modal');
@@ -4800,7 +4837,7 @@
     });
   }
   function editorCancionCarpeta(fid, idx) {
-    const f = carpeta(fid), c = f && f.canciones[idx]; if (!c || !puedeEditar()) return;
+    const f = carpeta(fid), c = f && f.canciones[idx]; if (!c || !puedeCan()) return;
     const otras = (S.carpetas || []).filter(x => x.id !== fid);
     formModal('Canción de la carpeta', [
       { k: 't', label: 'Título', req: true, max: 80 },
@@ -4864,7 +4901,7 @@
     const x = (S.recs || []).find(y => y.id === id);
     if (!x) return '<p class="empty-state">Esta recomendación ya no existe.</p>';
     const yo = S.perfil.nombre, votos = (S.recVotos || {})[x.id] || [], mio = votos.includes(yo), [ce, cl] = CLASES_REC[x.clase];
-    const puede = puedeTocar(x), adm = puedeEditar();
+    const puede = puedeTocar(x), adm = puedeCan();
     return `<div class="rec-top" style="--mc:${colorMiembro(x.autor)}">
         <div class="rec-h">${avatar(x.autor, 38)}<span><b>${esc(apodoDe(x.autor))}</b><small>${esc(hace(x.t))}${x.tEd ? ' · editada' : ''}</small></span><span class="rec-c ${x.clase}">${ce} ${cl}</span></div>
         <h1 class="h-title" style="margin:10px 0 0;text-transform:none">${esc(x.titulo)}</h1>
@@ -5119,8 +5156,12 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 69;
+  const APP_V = 70;
   const NOVEDADES = [
+    { v: 70, fecha: '2026-12-21', titulo: 'Fondos nuevos y permisos', items: [
+      ['🎬', '15 fondos nuevos en Yo → Apariencia: cine clásico, fantasía épica y nuestro rock. Toca uno y listo (también se guarda en la web).', ''],
+      ['🔑', 'Samuel puede dar a cada miembro el permiso que quiera: calendario, canciones y carpetas, o caja y cuotas. Cada uno firma con su contraseña.', ''],
+    ] },
     { v: 69, fecha: '2026-12-21', titulo: 'Coordinadores y «No lo sé»', items: [
       ['🤔', 'Nuevo botón «No lo sé» en cada ensayo. Dos días antes te vuelvo a preguntar (con aviso y en la pantalla principal) para que digas si vas.', ''],
       ['⭐', 'Samuel puede nombrar coordinadores: pueden crear y cambiar ensayos, canciones y carpetas, firmando con su propia contraseña.', ''],
@@ -5429,7 +5470,7 @@
     const yaHay = (S.data.eventos || []).some(e => e.fecha === g.o.fecha);
     const d = toDate(g.o.fecha);
     return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗳️ ¡Ya tenemos día! Para «${esc(enc.titulo || 'el ensayo')}» gana el ${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${g.o.inicio ? ' a las ' + esc(g.o.inicio) : ''} (${g.n} pueden).</p>
-      <div class="cer-asis-b">${puedeEditar() && !yaHay ? `<button class="mini pri" data-act="enc-ensayo" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
+      <div class="cer-asis-b">${puedeCal() && !yaHay ? `<button class="mini pri" data-act="enc-ensayo" data-enc="${esc(enc.id)}">📅 Crear el ensayo</button>` : ''}<button class="mini" data-sec="fechas">Ver la votación</button><button class="mini" data-act="enc-visto" data-enc="${esc(enc.id)}">✓ Visto</button></div></div></div>`;
   }
 
   // ---------- Cumpleaños y aniversario de la banda ----------
@@ -5645,7 +5686,7 @@
       ${respuestasOK() && yo ? `<button class="btn ${v[yo] ? 'sec' : ''}" data-act="sd-abrir" style="margin:6px 0 10px">${v[yo] ? '✏️ Cambiar mis días' : '🗓️ Decir qué días puedo'}</button>` : ''}
       ${rk.length ? `<div class="section-label"><span>🏆 Mejores huecos</span></div>
         ${rk.slice(0, 3).map((x, i) => `<div class="sd-top ${i === 0 ? 'mejor' : ''}"><span class="sd-medalla">${['🥇', '🥈', '🥉'][i]}</span><span class="sd-t"><b>${esc(cap1(nomFranja(x)))}</b><small>${x.quien.length} de ${ms.length}: ${x.quien.map(n => esc(apodoDe(n))).join(', ')}</small></span>
-          ${puedeEditar() && !(S.data.eventos || []).some(e => e.fecha === x.d.k) ? `<button class="mini pri" data-act="sd-crear" data-sdk="${x.d.k}|${x.f[0]}">📅 Crear</button>` : (S.data.eventos || []).some(e => e.fecha === x.d.k) ? '<span class="chip">Ya hay ensayo</span>' : ''}</div>`).join('')}` : ''}
+          ${puedeCal() && !(S.data.eventos || []).some(e => e.fecha === x.d.k) ? `<button class="mini pri" data-act="sd-crear" data-sdk="${x.d.k}|${x.f[0]}">📅 Crear</button>` : (S.data.eventos || []).some(e => e.fecha === x.d.k) ? '<span class="chip">Ya hay ensayo</span>' : ''}</div>`).join('')}` : ''}
       <div class="section-label"><span>Toda la semana</span><small>cuántos pueden</small></div>
       <div class="sd-mapa"><span></span>${FRANJAS.map(f => `<b>${f[4]} ${f[1]}</b>`).join('')}
         ${dias.map(d => `<b class="sd-d">${esc(cap1(fmt(d.d, { weekday: 'short' })))} ${d.d.getDate()}</b>${FRANJAS.map(f => { const n = Object.values(v).filter(x => x.sel.has(d.k + '|' + f[0])).length; return `<span class="sd-c" style="--p:${ms.length ? n / ms.length : 0}">${n || ''}</span>`; }).join('')}`).join('')}</div>
@@ -5661,13 +5702,48 @@
   }
   // Para Samuel: cuando ya hay respuestas y aún no hay ensayo esta semana
   function tarjetaSemDispAdmin() {
-    if (!puedeEditar()) return '';
+    if (!puedeCal()) return '';
     const k = claveSemana(), rk = rankingSemana(k), top = rk[0];
     if (!top || top.quien.length < 2) return '';
     const hay = (S.data.eventos || []).some(e => diasSemana().some(d => !d.pasado && d.k === e.fecha));
     if (hay || store.get('sdAdminVisto', '') === k) return '';
     return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗓️ Esta semana el mejor hueco es el ${esc(nomFranja(top))}: pueden ${top.quien.length} de ${(CFG.miembros || []).length}.</p>
       <div class="cer-asis-b"><button class="mini pri" data-act="sd-crear" data-sdk="${top.d.k}|${top.f[0]}">📅 Crear el ensayo</button><button class="mini" data-sec="semdisp">Ver todo</button><button class="mini" data-act="sd-admin-visto">Luego</button></div></div></div>`;
+  }
+
+  /* ---------- Fondos de Resakon: originales, en el espíritu del cine clásico, la fantasía épica y nuestro rock ---------- */
+  const FONDOS_APP = [
+    ['cine-negro', 'Cine negro', 'cine'],
+    ['oeste', 'Atardecer del oeste', 'cine'],
+    ['ciencia-ficcion', 'Ciencia ficción retro', 'cine'],
+    ['gran-musical', 'Gran musical', 'cine'],
+    ['cine-mudo', 'Cine mudo', 'cine'],
+    ['ceniza-bruma', 'Ceniza y bruma', 'fantasia'],
+    ['tormenta-luz', 'Tormenta de luz', 'fantasia'],
+    ['mesetas', 'Mesetas y abismos', 'fantasia'],
+    ['mar-estrellas', 'Mar de polvo de estrellas', 'fantasia'],
+    ['neon-80', 'Neón ochentero', 'rock'],
+    ['garaje', 'Local de ensayo', 'rock'],
+    ['rock-gotico', 'Rock gótico', 'rock'],
+    ['carretera', 'Carretera de noche', 'rock'],
+    ['psicodelico', 'Psicodélico', 'rock'],
+    ['escenario', 'Luces de escenario', 'rock']
+  ];
+  const GRUPOS_FONDO = [['cine', '🎬 Cine clásico'], ['fantasia', '📚 Fantasía épica'], ['rock', '🎸 Nuestro rock']];
+  const rutaFondo = (k) => `img/fondos/${k}.jpg`;
+  function galeriaFondos() {
+    return `<div class="section-label"><span>Fondos de Resakon</span><small>${FONDOS_APP.length}</small></div>
+      ${GRUPOS_FONDO.map(([g, t]) => `<p class="fapp-g">${t}</p><div class="fapp">${FONDOS_APP.filter(f => f[2] === g).map(([k, n]) => `<button class="fapp-it ${fondoURL === rutaFondo(k) ? 'on' : ''}" data-fondoapp="${k}" aria-label="Fondo: ${esc(n)}"><img src="img/fondos/mini/${k}.jpg" alt="" loading="lazy"><span>${esc(n)}</span></button>`).join('')}</div>`).join('')}
+      <p class="hint">Dibujados para la app. Al elegir uno se ajusta cuánto se ve para que el texto se lea bien; lo puedes cambiar arriba.</p>`;
+  }
+  async function ponerFondoApp(k) {
+    if (!FONDOS_APP.some(f => f[0] === k)) return;
+    const ruta = rutaFondo(k);
+    try { await BD.set('fondo', ruta); } catch { store.set('fondo', ruta); }
+    if (!S.hayFondo) { S.velo = 0.6; store.set('velo', S.velo); }
+    await cargarFondo(); subirFondo(ruta); aparienciaCambiada();
+    toast('Fondo: ' + FONDOS_APP.find(f => f[0] === k)[1] + ' 🖼️');
+    const p = document.getElementById('panel'); if (p) { p.dataset.key = ''; renderPanel(); }
   }
 
   /* ---------- Personalización y chat leído también en la hoja ----------
@@ -5698,6 +5774,11 @@
       if (algo) { aplicarTema(); aplicarFondo(); }
     }
     const f = (S.fondoRemoto || {})[yo];
+    if (f && /^img\/fondos\/[a-z0-9-]+\.jpg$/.test(f) && !fondoURL && !store.get('fondoLocal', 0)) {
+      store.set('fondoLocal', 1);
+      BD.set('fondo', f).catch(() => store.set('fondo', f)).then(cargarFondo).then(() => toast('🦝 He recuperado tu personalización y tu fondo')).catch(() => {});
+      return;
+    }
     if (f && /^data:image\/(jpeg|png|webp);base64,/.test(f) && !fondoURL && !store.get('fondoLocal', 0)) {
       store.set('fondoLocal', 1);
       fetch(f).then(x => x.blob()).then(bl => BD.set('fondo', bl).catch(() => store.set('fondo', f))).then(cargarFondo).then(() => toast('🦝 He recuperado tu personalización y tu fondo')).catch(() => {});
@@ -5725,7 +5806,7 @@
   async function subirFondo(dataURL) {
     store.set('fondoLocal', 1);
     if (!S.perfil.nombre || !respuestasOK()) return;
-    const d = dataURL ? await fondoPequeno(dataURL) : '';
+    const d = !dataURL ? '' : /^img\/fondos\/[a-z0-9-]+\.jpg$/.test(dataURL) ? dataURL : await fondoPequeno(dataURL);
     if (dataURL && !d) return;
     enviarRespuesta({ tipo: 'fondo', ensayo: '', respuesta: '', detalle: d }).catch(() => {});
   }
@@ -5831,7 +5912,7 @@
 
   /* ---------- Botón «＋» de la barra de abajo ---------- */
   function opcionesAnadir() {
-    const adm = puedeEditar();
+    const adm = puedeEditar() || puedeCaja();
     const o = [
       ['idea', '💡', 'Idea', 'Para una canción, un álbum, una letra…'],
       ['rec', '⭐', 'Recomendación', 'Canciones para tocar o escuchar'],
@@ -5843,13 +5924,13 @@
       ['contacto', '📇', 'Contacto', 'Salas, técnicos, otros grupos…'],
       ['post', '📣', 'Publicación', 'Idea para las redes']
     ];
-    if (adm) o.unshift(
-      ['evento', '📅', 'Ensayo o concierto', 'Al calendario de todos'],
-      ['cancion', '🎶', 'Canción al setlist', 'Con tono, tempo y letra'],
-      ['carpeta', '📁', 'Carpeta del repertorio', 'Con una lista de canciones'],
-      ['acarpeta', '➕', 'Canciones a una carpeta', 'Lo que ya os sabéis'],
-      ['caja', '💶', 'Dinero en la caja', 'Entrada o gasto'],
-      ['miembro', '👤', 'Miembro', 'Alguien nuevo en la banda']);
+    if (adm) o.unshift(...[
+      puedeCal() && ['evento', '📅', 'Ensayo o concierto', 'Al calendario de todos'],
+      puedeCan() && ['cancion', '🎶', 'Canción al setlist', 'Con tono, tempo y letra'],
+      puedeCan() && ['carpeta', '📁', 'Carpeta del repertorio', 'Con una lista de canciones'],
+      puedeCan() && ['acarpeta', '➕', 'Canciones a una carpeta', 'Lo que ya os sabéis'],
+      puedeCaja() && ['caja', '💶', 'Dinero en la caja', 'Entrada o gasto'],
+      esAdmin() && ['miembro', '👤', 'Miembro', 'Alguien nuevo en la banda']].filter(Boolean));
     return o;
   }
   function menuAnadir() {
@@ -5900,7 +5981,7 @@
   }
 
   function seccionGestionCanciones() {
-    if (!puedeEditar()) return '<p class="empty-state">Solo Samuel y los coordinadores pueden cambiar las canciones.</p>';
+    if (!puedeCan()) return '<p class="empty-state">Solo Samuel y los coordinadores pueden cambiar las canciones.</p>';
     const cs = S.data.canciones;
     if (S.ordenBorr) return `<h1 class="h-title" style="margin:6px 0 4px">Cambiar el orden</h1>
       <div class="orden-barra"><p>Arrastra con <b>≡</b>, usa las flechas o toca el número para mandarla a otra posición. No se guarda nada hasta que pulses «Guardar».</p>
@@ -6000,8 +6081,8 @@
     });
     return lista.sort((a, b) => a.orden - b.orden);
   }
-  const puedeEditar = () => (esAdmin() || esCoord(S.perfil.nombre)) && respuestasOK();   // Samuel o un coordinador: canciones, carpetas y calendario
-  const editor = () => puedeEditar();
+  const puedeEditar = () => puedeCal() || puedeCan();   // hay algo que puede gestionar (Samuel o alguien con permisos)
+  const editor = () => puedeCal();
 
   async function llamarScript(datos) {
     const res = await fetch(CFG.urls.editar, {
@@ -6484,7 +6565,7 @@
     html += `<div class="seg can-seg" role="tablist"><button class="${S.cvista !== 'carpetas' ? 'on' : ''}" data-cvista="setlist" role="tab">🎵 Setlist</button><button class="${S.cvista === 'carpetas' ? 'on' : ''}" data-cvista="carpetas" role="tab">📁 Repertorio</button></div>`;
     if (S.cvista === 'carpetas') return html + vistaRepertorio();
     const dTotal = duracionSet(S.data.canciones.map(c => c.id));
-    html += `<div class="section-label"><span>Setlist · ${S.data.canciones.length} canciones${dTotal.musica ? ' · ' + fmtDur(dTotal.total) : ''}</span>${puedeEditar() ? '<small><button class="lnk" data-sec="gcanciones">✎ Añadir o quitar</button></small>' : inst ? `<small>Tu instrumento: ${esc(INSTR_BY_ID[inst]?.label || '')}</small>` : ''}</div>`;
+    html += `<div class="section-label"><span>Setlist · ${S.data.canciones.length} canciones${dTotal.musica ? ' · ' + fmtDur(dTotal.total) : ''}</span>${puedeCan() ? '<small><button class="lnk" data-sec="gcanciones">✎ Añadir o quitar</button></small>' : inst ? `<small>Tu instrumento: ${esc(INSTR_BY_ID[inst]?.label || '')}</small>` : ''}</div>`;
     if (S.cargando && S.origen === 'ejemplo') return html + esqueleto(6);
     if (!S.data.canciones.length) return html + `<p class="empty-state">Todavía no hay canciones.</p>`;
     if (S.data.canciones.length > 6) html += `<div class="buscador"><input class="inp" id="buscar-cancion" type="search" inputmode="search" autocomplete="off" placeholder="Buscar canción o grupo…" aria-label="Buscar canción o grupo" value="${esc(S.busca || '')}"><span class="busca-n" id="busca-n"></span></div>`;
@@ -6639,10 +6720,11 @@
           <input class="slider" type="range" min="0.35" max="0.92" step="0.01" value="${1.27 - S.velo}" data-act="velo-range" aria-label="Visibilidad del fondo"></div>
         <div class="btns2"><button class="btn sec" data-act="fondo">Cambiar foto</button><button class="btn sec" data-act="quitar-fondo">Quitar fondo</button></div>`
       : `<button class="btn sec" data-act="fondo">Elegir una foto de la galería</button>
-         <p class="hint">Por ejemplo, una foto de la banda o del local. Solo se guarda en tu móvil.</p>`}
+         <p class="hint">Por ejemplo, una foto de la banda o del local.</p>`}
+      ${galeriaFondos()}
 
 `,
-      seguridad: `      ${puedeEditar() ? `<div class="section-label"><span>Calendario</span></div>
+      seguridad: `      ${!esAdmin() && esCoord(S.perfil.nombre) ? `<div class="section-label"><span>🔑 Tus permisos</span></div><div class="row"><div class="rt">${permisosDe(S.perfil.nombre).map(p => { const x = PERMISOS.find(y => y[0] === p); return x ? x[1] + ' ' + x[2] : ''; }).join(' · ')}<small>Te los ha dado ${esc(ADMIN())}. Firmas esos cambios con tu contraseña (te la pide como mucho cada ${MIN_FIRMA} min).</small></div></div>` : ''}${puedeCal() ? `<div class="section-label"><span>Calendario</span></div>
         <div class="row"><div class="rt">✏️ Puedes editar el calendario<small>En Calendario: «+ Nuevo» para añadir, y dentro de cada ensayo «Editar» o «Borrar». ${esAdmin() ? 'Se firma con tu contraseña maestra.' : 'Eres coordinador: se firma con tu contraseña.'} Te la pide como mucho cada ${MIN_FIRMA} min.</small></div></div>` : ''}
       ${(() => { const c = (S.claves || {})[S.perfil.nombre]; return c && c.v ? `<div class="section-label"><span>Seguridad</span></div>
       <div class="row"><div class="rt">🔒 Tu perfil tiene contraseña<small>Te la pide al entrar desde otro móvil o si la cambias en otro sitio</small></div><button class="btn sec" style="width:auto;padding:8px 12px" data-act="cambiar-clave">Cambiar</button></div>` : ''; })()}
@@ -6731,7 +6813,7 @@
       <button class="back" data-act="close">${svg('back')} Volver</button>
       <div class="detail-head">
         ${navCancion(c)}
-        <div class="num">Canción ${S.data.canciones.indexOf(c) + 1} del setlist${puedeEditar() ? ` · <button class="lnk" data-gcan="${esc(c.id)}">✎ Editar</button>` : ''}</div>
+        <div class="num">Canción ${S.data.canciones.indexOf(c) + 1} del setlist${puedeCan() ? ` · <button class="lnk" data-gcan="${esc(c.id)}">✎ Editar</button>` : ''}</div>
         <h1>${esc(c.titulo)}</h1>
         <div class="a">${esc(c.artista)}</div>
         ${chips ? `<div class="chips">${chips}</div>` : ''}
@@ -6810,7 +6892,7 @@
       ${bloqueNotasVoz(claveEv(e), e.tipo === 'concierto' ? 'del concierto' : 'del ensayo')}
       ${bloqueComentarios('e:' + claveEv(e))}
       <div class="section-label"><span>${gig ? 'Setlist' : 'Canciones a preparar'}</span><small>${e.setlistApp ? 'ordenado desde la app · ' : ''}${e.cancionesTexto.length || ''}</small></div>
-      ${puedeEditar() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
+      ${puedeCal() ? '<button class="btn sec" data-act="armar-setlist" style="margin-bottom:10px">☰ Armar setlist</button>' : ''}
       <div class="btns2" style="margin-bottom:10px"><button class="btn" data-act="escenario">🎤 Modo escenario</button><button class="btn sec" data-act="pdf-setlist">📄 Setlist en PDF</button></div>
       ${lista ? `<ul class="songs">${lista}</ul>` : '<p class="empty-state">Sin canciones asignadas: repasad todo el setlist.</p>'}
     </div>`;
@@ -7280,7 +7362,11 @@
     }
     if (d.sdf) { const B = S.sdBorr; if (!B) return; if (B.sel.has(d.sdf)) B.sel.delete(d.sdf); else B.sel.add(d.sdf); vibrar(6); pintarSemDisp(); return; }
     if (d.ir) { const re = IR_TEXTO[d.ir]; const l = [...document.querySelectorAll('#panel .section-label')].find(x => re.test(x.textContent)); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (d.fondoapp) { ponerFondoApp(d.fondoapp); return; }
     if (d.rol) { guardarRol(d.rol, !esCoord(d.rol)); return; }
+    if (d.permt) { const [n, k] = d.permt.split('|'); const B = S.permBorr = S.permBorr || {}; const l = (B[n] || permisosDe(n)).slice(); const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); B[n] = l; renderPanel(); return; }
+    if (d.permx) { delete (S.permBorr || {})[d.permx]; renderPanel(); return; }
+    if (d.permg) { guardarPermisos(d.permg); return; }
     if (d.vozDel) {
       if (!confirm('¿Quitar esta nota de voz?')) return;
       enviarCol('voz', d.vozC, 'del', { k: d.vozDel }, 'Nota de voz quitada'); return;
@@ -7358,7 +7444,7 @@
     if (d.hfil !== undefined) { S.histFiltro = d.hfil; S.histMax = 80; renderPanel(true); return; }
     if (d.anular) { anularFila(d.anular, !!d.rest); return; }
     if (d.quitarclave) { quitarClave(d.quitarclave); return; }
-    if (d.caja) { if (esAdmin()) editorCaja(d.caja); return; }
+    if (d.caja) { if (puedeCaja()) editorCaja(d.caja); return; }
     if (d.juego) { abrirDetalle('juego', d.juego); return; }
     if (d.pushchat) { S.perfil.pushChat = d.pushchat; guardarPerfil(); activarPush(false); render(); return; }
     if (d.gcan) { editorCancion(d.gcan); return; }
@@ -7408,8 +7494,8 @@
     if (d.comentDel) { if (confirm('¿Borrar este comentario?')) enviarCol('coment', d.comentDel, 'del', null, 'Comentario borrado'); return; }
     if (d.mapa) { editorMapa(d.mapa); return; }
     if (d.compraEd) { editorCompra(d.compraEd); return; }
-    if (d.comprar) { if (esAdmin()) marcarComprado(d.comprar); return; }
-    if (d.descomprar) { if (esAdmin()) deshacerCompra(d.descomprar); return; }
+    if (d.comprar) { if (puedeCaja()) marcarComprado(d.comprar); return; }
+    if (d.descomprar) { if (puedeCaja()) deshacerCompra(d.descomprar); return; }
     if (d.propCerrar) { const p = (S.propuestasApp || []).find(x => x.id === d.propCerrar); if (p) enviarCol('propuesta', p.id, p.cerrada ? 'abrir' : 'cerrar', null, p.cerrada ? 'Votación reabierta' : 'Votación cerrada'); return; }
     if (d.propBorrar) { if (confirm('¿Borrar esta propuesta?')) enviarCol('propuesta', d.propBorrar, 'del', null, 'Propuesta borrada'); return; }
     if (d.post) { editorPost(d.post); return; }
