@@ -503,6 +503,19 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
 
+### 🗓️ «¿Qué días te viene bien?» (cada lunes)
+- El lunes (o el primer día de la semana que abras la app) Cerati pregunta qué días puedes ensayar esa semana: para cada día tocas **Mañana** (10–13 h), **Tarde** (17–20 h) o **Noche** (20–23 h). También está «Esta semana no puedo». En la APK, además, llega un aviso el lunes a las 9:30.
+- Si pulsas «Ahora no», te queda una tarjeta en Canciones para responder luego.
+- **Banda → Ensayar → ¿Cuándo ensayamos?**: los 3 mejores huecos con quién puede, un mapa de la semana y quién falta por responder.
+- **Samuel** tiene «📅 Crear» en cada hueco (abre el formulario con día y hora puestos) y, cuando hay al menos 2 respuestas y aún no hay ensayo esa semana, una tarjeta de Cerati con el mejor hueco.
+
+### 👉 Más cómoda
+- **Dentro de una canción**, desliza a la izquierda o a la derecha para pasar a la siguiente o a la anterior (o usa las flechas de arriba, con «3 / 10»). En la lista de Canciones sigue funcionando deslizar una canción → «Me la sé» / ← tutorial.
+- «¿Cómo la llevas?» está arriba del todo en cada canción, y debajo hay atajos fijos para saltar a Letra, Metrónomo, Práctica, Material o Mis notas.
+- El botón del chat se esconde al bajar por una lista y vuelve al subir.
+- Botones pequeños un poco más grandes para tocarlos mejor.
+- En la pantalla principal sale una sola tarjeta de Cerati, la más urgente: cumpleaños → ¿qué tal fue el ensayo? → ¿vienes? → días de la semana → fecha ganadora → modo profe → racha.
+
 ### 🔥 Rachas y liga de la semana
 - La **racha** son los días seguidos apuntando práctica (desde cualquier canción → «Apuntar práctica»). Si llevas racha y hoy aún no has practicado, Cerati sale en Canciones y, en la APK, a las 20:30 te avisa de que está en peligro.
 - **Banda → Ensayar → Práctica**: liga de la semana con podio (se reinicia el lunes), cuánto te falta para adelantar al de arriba y el campeón de la semana pasada.
