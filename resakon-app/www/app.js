@@ -372,7 +372,7 @@
     S.filasHist = filas; S.localesHist = locales0;
     const locales = locales0.filter(r => !firmasAnuladas.has(firmaResp(r)));
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
-    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {}, voz = {}, profe = {};
+    const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {}, voz = {}, profe = {}, semdisp = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
     for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
       if (!r.nombre) continue;
@@ -393,13 +393,14 @@
       if (r.tipo === 'prep' && r.ensayo) (prep[r.ensayo] = prep[r.ensayo] || []).push(r);
       if (r.tipo === 'viaje' && r.ensayo) (viaje[r.ensayo] = viaje[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'valora' && r.ensayo) (valora[r.ensayo] = valora[r.ensayo] || {})[r.nombre] = r;
+      if (r.tipo === 'semdisp' && r.ensayo) (semdisp[r.ensayo] = semdisp[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'voz' && r.ensayo) { const d = leerJSON(r.detalle) || {}; const l = (voz[r.ensayo] = voz[r.ensayo] || []);
         if (r.respuesta === 'del') { const x = l.find(y => y.k === d.k); if (x && (x.nombre === r.nombre || r.nombre === ADMIN())) x.borrado = true; }
         else if (d.k && /^https?:\/\//i.test(d.url || '')) l.push({ k: d.k, url: d.url, t: String(d.t || '').slice(0, 60), nombre: r.nombre, ts: r.t }); }
       if (r.tipo === 'profe' && r.ensayo && r.detalle) (profe[r.ensayo] = profe[r.ensayo] || {})[r.nombre + '|' + r.detalle] = { nombre: r.nombre, alumno: r.detalle, respuesta: r.respuesta };
       if (r.tipo === 'equipo') { try { equipo[r.nombre] = { ...JSON.parse(r.detalle), t: r.t }; } catch { /* fila rara */ } }
     }
-    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora; S.voz = voz; S.profe = profe;
+    S.asis = asis; S.progreso = progreso; S.votos = votos; S.fotos = fotos; S.setlists = setlists; S.tareas = tareas; S.encuestas = encuestas; S.disp = disp; S.cumples = cumples; S.igs = Object.fromEntries((CFG.miembros || []).map(m => [m.nombre, igs[m.nombre] !== undefined ? igs[m.nombre] : limpiaIG(m.ig)]).filter(([, h]) => h && h !== '-')); S.planes = planes; S.actas = actas; S.entradas = entradas; S.objetivos = objetivos; S.prepFilas = prep; S.viaje = viaje; S.valora = valora; S.voz = voz; S.profe = profe; S.semdisp = semdisp;
     // Práctica: se suman todas las entradas (las locales solo si aún no han llegado de la hoja)
     const pracHoja = filasVivas.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }));
     const pracLocal = locales.filter(r => r.tipo === 'practica').map(r => ({ nombre: r.nombre, cancion: r.ensayo, min: parseInt(r.respuesta, 10) || 0, t: r.t }))
@@ -863,6 +864,7 @@
       case 'prep': { const d = leerJSON(r.detalle) || {}; const q = d.t || String(d.k || '').replace(/-/g, ' '); return ({ add: `añadió «${q}» al material de`, del: `quitó «${q}» del material de`, listo: `marcó como listo «${q}» para`, pendiente: `desmarcó «${q}» para`, llevo: `se apuntó a llevar «${q}» a`, suelto: `dejó de llevar «${q}» a` }[R] || 'cambió el material de') + ' ' + nombreEvento(r.ensayo); }
       case 'voz': { const d = leerJSON(r.detalle) || {}; return R === 'del' ? 'quitó una nota de voz' : `dejó una nota de voz${d.t ? ' («' + d.t + '»)' : ''} en ${r.ensayo.startsWith('c:') ? ((cancion(r.ensayo.slice(2)) || {}).titulo || 'una canción') : nombreEvento(r.ensayo)}`; }
       case 'profe': return R === 'si' ? `se ofreció a enseñarle «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}` : `ya no le enseña «${(cancion(r.ensayo) || {}).titulo || 'una canción'}» a ${r.detalle}`;
+      case 'semdisp': return R === 'no' ? 'dijo que esta semana no puede ensayar' : `dijo qué días le viene bien ensayar (${String(r.detalle || '').split(',').filter(Boolean).length} franjas)`;
       case 'valora': return `contó qué tal fue ${nombreEvento(r.ensayo)} (${(CARAS[(parseInt(R, 10) || 3) - 1] || [])[1] || ''})`;
       case 'viaje': { const d = leerJSON(r.detalle) || {}; return (R === 'coche' ? `lleva coche (${d.plazas || '?'} plazas) a` : R === 'con' ? `va con ${d.con || '?'} a` : R === 'necesito' ? 'necesita que le lleven a' : 'va por su cuenta a') + ' ' + nombreEvento(r.ensayo); }
       case 'objetivo': return `puso el objetivo de ${R} entradas para ${nombreEvento(r.ensayo)}`;
@@ -2607,6 +2609,7 @@
       equipo: ['Equipo', `${conEquipo}/${ms.length} lo han puesto`],
       prestamos: ['Préstamos', prestados ? `${prestados} cosa${prestados > 1 ? 's' : ''} prestada${prestados > 1 ? 's' : ''}` : 'Todo en su sitio'],
       pegatinas: ['Pegatinas de Cerati Jr.', 'Para mandar al grupo'],
+      semdisp: ['¿Cuándo ensayamos?', (() => { const v = semDispDe(claveSemana()); const n = Object.keys(v).length; const t = rankingSemana(claveSemana())[0]; return n ? `${n} han respondido${t ? ' · mejor: ' + fmt(t.d.d, { weekday: 'short' }) + ' ' + t.f[1].toLowerCase() : ''}` : 'Di qué días te viene bien'; })()],
       conc: ['Próximo concierto', (() => { const e = proximoConcierto(); if (!e) return 'Ninguno a la vista'; const p = prepConcierto(e); return `${p.dias === 0 ? '¡Hoy!' : p.dias === 1 ? 'Mañana' : 'En ' + p.dias + ' días'} · ${p.pct}% preparado`; })()],
       salas: ['Salas', `${((S.raw && S.raw.salas) || []).length} en la agenda`],
       redes: ['Redes', (porPublicar ? `${porPublicar} por publicar` : 'Nada pendiente') + ' · @' + IG_BANDA()],
@@ -2628,7 +2631,7 @@
     if (!esAdmin()) delete A.maestro;
     // Ordenado de lo más diario a lo menos: ensayar → aprender → herramientas → hablar → bolos → dinero → control
     const GRUPOS = [
-      ['musica', 'Ensayar', 'Plan del ensayo, tu semana, fechas, reto y asistencia', ['hoy', 'semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
+      ['musica', 'Ensayar', 'Plan del ensayo, tu semana, fechas, reto y asistencia', ['hoy', 'semdisp', 'semana', 'fechas', 'reto', 'progreso', 'practica', 'ensayadas', 'estadisticas']],
       ['aprender', 'Aprender', 'Escuela, acordes y juegos', ['escuela', 'acordes', 'juegos']],
       ['herr', 'Herramientas', 'Metrónomo, afinador, transportador y grabadora', ['metronomo', 'afinador', 'transporte', 'grabadora']],
       ['comun', 'Comunicación', CHAT_ON ? 'Chat, ideas, recomendaciones, tablón, votaciones, fotos y Drive' : 'Ideas, recomendaciones, tablón, votaciones, fotos y Drive', [...(CHAT_ON ? ['chat'] : []), 'ideas', 'recs', 'avisos', 'votos', 'galeria', 'drive']],
@@ -2679,7 +2682,7 @@
       </div>`;
   }
   // Palabras extra para encontrar cada apartado con el buscador
-  const BUSCA_EXTRA = { pegatinas: 'stickers pegatinas cerati mapache whatsapp', conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
+  const BUSCA_EXTRA = { semdisp: 'dias disponibilidad semana cuando ensayamos huecos lunes', pegatinas: 'stickers pegatinas cerati mapache whatsapp', conc: 'concierto bolo cuenta atras preparar material transporte coche flojas', hoy: 'plan ensayo hoy que ensayamos repasar', afinador: 'tuner afinar cuerdas', metronomo: 'tempo bpm click ritmo', caja: 'dinero cuentas gastos', cuotas: 'pagar mensualidad', equipo: 'ampli pedales material', grabadora: 'grabar audio', transporte: 'tono transportar capo cejilla', acordes: 'chords posturas', escuela: 'teoria lecciones', progreso: 'me la se dominar', fechas: 'votar dias encuesta', votos: 'votar canciones propuestas', galeria: 'fotos videos', drive: 'archivos carpeta', ficha: 'presskit epk', redes: 'instagram tiktok publicar', recs: 'recomendar escuchar foro', ideas: 'letras album riff', avisos: 'tablon anuncios', historial: 'cambios', maestro: 'admin contraseñas', chat: 'mensajes hablar', salas: 'locales bolos conciertos', practica: 'practicar estudiar', estadisticas: 'asistencia faltas', semana: 'resumen', wrapped: 'año resumen' };
   function seccionGrupo(g) {
     if (!S._banda) vistaBanda();
     const { A, GRUPOS, ahora } = S._banda;
@@ -2701,7 +2704,7 @@
   function seccionHTML(id) {
     const cuerpo = id === 'equipo' ? vistaEquipo() : id === 'progreso' ? seccionProgreso() : id === 'votos' ? seccionVotos()
       : id === 'caja' ? seccionCaja() : id === 'galeria' ? seccionGaleria() : id === 'ficha' ? seccionFicha()
-      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id === 'pegatinas' ? seccionPegatinas() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
+      : id === 'avisos' ? seccionAvisos() : id === 'drive' ? seccionDrive() : id === 'ensayadas' ? seccionEnsayadas() : id === 'logros' ? seccionLogros() : id === 'fechas' ? seccionFechas() : id === 'salas' ? seccionSalas() : id === 'practica' ? seccionPractica() : id === 'estadisticas' ? seccionEstadisticas() : id === 'grabadora' ? seccionGrabadora() : id === 'afinador' ? seccionAfinador() : id === 'juegos' ? seccionJuegos() : id === 'reto' ? seccionReto() : id === 'escuela' ? seccionEscuela() : id === 'transporte' ? seccionTransporte() : id === 'acordes' ? seccionAcordes() : id === 'ideas' ? seccionIdeas() : id === 'gcanciones' ? seccionGestionCanciones() : id === 'recs' ? seccionRecs() : id === 'hoy' ? seccionHoy() : id === 'conc' ? seccionConcierto() : id === 'novedades' ? seccionNovedades() : id === 'pegatinas' ? seccionPegatinas() : id === 'semdisp' ? seccionSemDisp() : id.startsWith('valorar:') ? seccionValorar(id.slice(8)) : id.startsWith('resumen:') ? seccionResumen(id.slice(8)) : id === 'suscribir' ? seccionSuscribir() : id.startsWith('yo:') ? seccionYo(id.slice(3)) : id.startsWith('grupo:') ? seccionGrupo(id.slice(6)) : id.startsWith('rec:') ? seccionRec(id.slice(4)) : id.startsWith('carpeta:') ? seccionCarpeta(id.slice(8)) : id === 'gcarpetas' ? seccionRepertorio(true) : id === 'diagnostico' ? seccionDiagnostico() : id === 'chat' ? (CHAT_ON ? seccionChat() : '<p class="empty-state">El chat está desactivado por ahora.</p>') : id === 'wrapped' ? seccionWrapped() : id === 'semana' ? seccionSemana() : id === 'cuotas' ? seccionCuotas() : id === 'prestamos' ? seccionPrestamos() : id === 'redes' ? seccionRedes() : id === 'contactos' ? seccionContactos() : id === 'historial' ? seccionHistorial() : id === 'maestro' ? seccionMaestro()
       : id === 'metronomo' ? `<h1 class="h-title" style="margin:6px 0 4px">Metrónomo</h1>${bloqueMetronomo('__libre', 100)}` : '';
     return `<div class="panel-inner"><button class="back" data-act="close">${svg('back')} Volver</button>${cuerpo}</div>`;
   }
@@ -5044,8 +5047,14 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 66;
+  const APP_V = 67;
   const NOVEDADES = [
+    { v: 67, fecha: '2026-12-21', titulo: 'Más cómoda', items: [
+      ['🗓️', 'Cada lunes te pregunto qué días te viene bien ensayar esa semana (mañana, tarde o noche). Samuel ve el mejor hueco y crea el ensayo con un toque.', 'semdisp'],
+      ['👉', 'Dentro de una canción, desliza a la izquierda o a la derecha para pasar a la siguiente o a la anterior. También hay flechas arriba.', ''],
+      ['📍', 'En cada canción, «¿Cómo la llevas?» está ahora arriba del todo, y hay atajos para saltar a la letra, el metrónomo, la práctica o el material.', ''],
+      ['💬', 'El botón del chat se esconde al bajar por una lista y vuelve al subir, para que no tape nada.', '']
+    ] },
     { v: 66, fecha: '2026-12-17', titulo: 'Un montón de cosas nuevas', items: [
       ['🔥', 'Rachas como en Duolingo: si llevas días practicando y hoy aún no, te lo recuerdo (y a las 20:30 te aviso de que tu racha está en peligro).', ''],
       ['🏆', 'Liga de la semana en «Práctica»: podio, campeón de la semana pasada y cuánto te falta para adelantar al de arriba.', 'practica'],
@@ -5461,6 +5470,116 @@
     const file = new File([blob], nombre, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Resakon Wrapped' }); return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  /* =================== v67 · Más cómoda: deslizar canciones y «¿qué día te viene bien?» =================== */
+  // ---------- Pasar de canción deslizando (o con las flechas) ----------
+  function irCancion(delta) {
+    if (!S.detalle || S.detalle.tipo !== 'cancion') return;
+    const l = S.data.canciones, i = l.findIndex(c => c.id === S.detalle.id), n = l[i + delta];
+    if (!n) { toast(delta > 0 ? 'Es la última canción' : 'Es la primera canción'); return; }
+    pararHerramientas(); store.set('pistaDeslizar', 1);
+    S.detalle = { tipo: 'cancion', id: n.id }; S.instDetalle = null;
+    const p = document.getElementById('panel'); p.dataset.key = '';
+    renderPanel(); p.scrollTop = 0;
+    const inn = p.querySelector('.panel-inner');
+    if (inn) { inn.classList.remove('sl-izq', 'sl-der'); void inn.offsetWidth; inn.classList.add(delta > 0 ? 'sl-izq' : 'sl-der'); }
+    store.set('pistaDeslizar', 1);
+  }
+  function navCancion(c) {
+    const l = S.data.canciones, i = l.indexOf(c);
+    if (i < 0) return '';
+    return `<div class="can-nav"><button class="icon-btn" data-act="can-prev" ${i === 0 ? 'disabled' : ''} aria-label="Canción anterior">‹</button>
+      <span>${i + 1} / ${l.length}${store.get('pistaDeslizar', 0) ? '' : ' · desliza ← → para cambiar'}</span>
+      <button class="icon-btn" data-act="can-next" ${i === l.length - 1 ? 'disabled' : ''} aria-label="Canción siguiente">›</button></div>`;
+  }
+  function indiceCancion() {
+    const ir = [['letra', 'Letra'], ['metro', 'Metrónomo'], ['practica', 'Práctica'], ['material', 'Material'], ['notas', 'Mis notas']];
+    return `<div class="can-ir">${ir.map(([k, t]) => `<button class="chip-f" data-ir="${k}">${t}</button>`).join('')}</div>`;
+  }
+  const IR_TEXTO = { progreso: /c[oó]mo la llevas/i, letra: /letra/i, metro: /metr[oó]nomo/i, practica: /apuntar pr[aá]ctica|pr[aá]ctica/i, material: /material por instrumento/i, notas: /mis notas/i };
+
+  // ---------- Cada lunes: «¿Qué días te viene bien ensayar esta semana?» ----------
+  const FRANJAS = [['m', 'Mañana', '10:00', '13:00', '🌅'], ['t', 'Tarde', '17:00', '20:00', '🌇'], ['n', 'Noche', '20:00', '23:00', '🌙']];
+  const claveSemana = () => isoDay(new Date(inicioSemana()));
+  function diasSemana() {
+    const ini = new Date(inicioSemana()), hoy = isoDay(new Date());
+    return Array.from({ length: 7 }, (_, i) => { const d = new Date(ini); d.setDate(d.getDate() + i); const k = isoDay(d); return { k, d, pasado: k < hoy }; });
+  }
+  function semDispDe(k) {
+    const v = (S.semdisp || {})[k] || {};
+    return Object.fromEntries(Object.entries(v).map(([n, r]) => [n, { no: r.respuesta === 'no', sel: new Set(String(r.detalle || '').split(',').filter(Boolean)) }]));
+  }
+  function rankingSemana(k) {
+    const v = semDispDe(k), dias = diasSemana().filter(d => !d.pasado), out = [];
+    for (const d of dias) for (const f of FRANJAS) { if (franjaPasada(d, f)) continue; const quien = Object.entries(v).filter(([, x]) => x.sel.has(d.k + '|' + f[0])).map(([n]) => n); if (quien.length) out.push({ d, f, quien }); }
+    return out.sort((a, b) => b.quien.length - a.quien.length || a.d.k.localeCompare(b.d.k));
+  }
+  const franjaPasada = (d, f) => d.k === isoDay(new Date()) && new Date() >= toDate(d.k, f[3]);
+  const nomFranja = (x) => `${fmt(x.d.d, { weekday: 'long' })} ${x.d.d.getDate()} por la ${x.f[1].toLowerCase()}`;
+  function quedanDias() { return diasSemana().filter(d => !d.pasado).length; }
+  function abrirSemDisp() {
+    const k = claveSemana(), mio = semDispDe(k)[S.perfil.nombre];
+    S.sdBorr = { k, sel: new Set(mio ? mio.sel : []) };
+    pintarSemDisp(); store.set('sdPreguntada', k);
+  }
+  function pintarSemDisp() {
+    const m = document.getElementById('modal'), B = S.sdBorr; if (!B) return;
+    const lunes = new Date().getDay() === 1;
+    m.innerHTML = `<div class="modal-in sd">
+      <div class="nov-top"><span class="nov-k">🗓️ Esta semana</span><button class="mini" data-act="sd-luego" aria-label="Cerrar">✕</button></div>
+      <div class="nov-escena v-escena">${ceratiImg('nov-cer')}<div class="nov-bocadillo"><p>${lunes ? '¡Lunes! ' : ''}¿Qué días te viene bien ensayar esta semana? Toca las franjas que puedas.</p></div></div>
+      <div class="sd-grid">${diasSemana().filter(d => !d.pasado).map(d => `<div class="sd-dia"><b>${esc(cap1(fmt(d.d, { weekday: 'short' })))}<small>${d.d.getDate()}</small></b>
+        ${FRANJAS.map(f => franjaPasada(d, f) ? `<span class="sd-f pasada"><span>${f[4]}</span>${f[1]}</span>` : `<button class="sd-f ${B.sel.has(d.k + '|' + f[0]) ? 'on' : ''}" data-sdf="${d.k}|${f[0]}" aria-pressed="${B.sel.has(d.k + '|' + f[0])}"><span>${f[4]}</span>${f[1]}</button>`).join('')}</div>`).join('')}</div>
+      <p class="hint" style="margin:8px 0 10px">Mañana 10–13 h · Tarde 17–20 h · Noche 20–23 h. Samuel verá el mejor hueco.</p>
+      <div class="btns2"><button class="btn sec" data-act="sd-nada">Esta semana no puedo</button><button class="btn" data-act="sd-guardar">${B.sel.size ? `Guardar (${B.sel.size})` : 'Guardar'}</button></div>
+    </div>`;
+    m.classList.add('open');
+  }
+  function guardarSemDisp(nada) {
+    const B = S.sdBorr; if (!B || S.guardando) return;
+    if (!nada && !B.sel.size) { toast('Toca al menos una franja, o «Esta semana no puedo»'); return; }
+    S.guardando = true;
+    enviarRespuesta({ tipo: 'semdisp', ensayo: B.k, respuesta: nada ? 'no' : 'ok', detalle: nada ? '' : [...B.sel].sort().join(',') })
+      .then(() => { document.getElementById('modal').classList.remove('open'); S.sdBorr = null; toast(nada ? '🦝 Apuntado: esta semana no puedes. ¡Otra vez será!' : '🦝 ¡Gracias! Se lo cuento a Samuel'); if (window.ARTE) ARTE.sonido('acorde'); })
+      .catch(err => toast('No se pudo guardar: ' + err.message)).finally(() => { S.guardando = false; render(); });
+  }
+  function seccionSemDisp() {
+    const k = claveSemana(), v = semDispDe(k), ms = (CFG.miembros || []).map(m => m.nombre), yo = S.perfil.nombre;
+    const rk = rankingSemana(k), top = rk[0];
+    const sin = ms.filter(n => !v[n]), nopueden = ms.filter(n => v[n] && v[n].no);
+    const frase = !Object.keys(v).length ? 'Todavía nadie ha dicho qué días le vienen bien. ¡Sé el primero!'
+      : top ? `Lo mejor de momento: ${nomFranja(top)} (${top.quien.length} de ${ms.length}).${sin.length ? ` Faltan ${sin.length} por responder.` : ' ¡Ya ha respondido todo el mundo!'}`
+      : 'Nadie tiene huecos esta semana… 🥲';
+    const dias = diasSemana().filter(d => !d.pasado);
+    return `<h1 class="h-title" style="margin:6px 0 4px">¿Cuándo ensayamos?</h1>
+      <div class="nov-escena v-escena">${ceratiImg('nov-cer')}<div class="nov-bocadillo"><p>${esc(frase)}</p></div></div>
+      ${respuestasOK() && yo ? `<button class="btn ${v[yo] ? 'sec' : ''}" data-act="sd-abrir" style="margin:6px 0 10px">${v[yo] ? '✏️ Cambiar mis días' : '🗓️ Decir qué días puedo'}</button>` : ''}
+      ${rk.length ? `<div class="section-label"><span>🏆 Mejores huecos</span></div>
+        ${rk.slice(0, 3).map((x, i) => `<div class="sd-top ${i === 0 ? 'mejor' : ''}"><span class="sd-medalla">${['🥇', '🥈', '🥉'][i]}</span><span class="sd-t"><b>${esc(cap1(nomFranja(x)))}</b><small>${x.quien.length} de ${ms.length}: ${x.quien.map(n => esc(apodoDe(n))).join(', ')}</small></span>
+          ${esAdmin() && !(S.data.eventos || []).some(e => e.fecha === x.d.k) ? `<button class="mini pri" data-act="sd-crear" data-sdk="${x.d.k}|${x.f[0]}">📅 Crear</button>` : (S.data.eventos || []).some(e => e.fecha === x.d.k) ? '<span class="chip">Ya hay ensayo</span>' : ''}</div>`).join('')}` : ''}
+      <div class="section-label"><span>Toda la semana</span><small>cuántos pueden</small></div>
+      <div class="sd-mapa"><span></span>${FRANJAS.map(f => `<b>${f[4]} ${f[1]}</b>`).join('')}
+        ${dias.map(d => `<b class="sd-d">${esc(cap1(fmt(d.d, { weekday: 'short' })))} ${d.d.getDate()}</b>${FRANJAS.map(f => { const n = Object.values(v).filter(x => x.sel.has(d.k + '|' + f[0])).length; return `<span class="sd-c" style="--p:${ms.length ? n / ms.length : 0}">${n || ''}</span>`; }).join('')}`).join('')}</div>
+      ${nopueden.length ? `<p class="hint">🙅 Esta semana no pueden: ${nopueden.map(n => esc(apodoDe(n))).join(', ')}</p>` : ''}
+      ${sin.length ? `<p class="hint">⏳ Sin responder: ${sin.map(n => esc(apodoDe(n))).join(', ')}</p>` : ''}`;
+  }
+  function tarjetaSemDisp() {
+    const yo = S.perfil.nombre; if (!yo || !respuestasOK() || quedanDias() < 1) return '';
+    const k = claveSemana(), v = semDispDe(k);
+    if (!v[yo]) return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗓️ ¿Qué días te viene bien ensayar esta semana?</p><small>Toca las franjas que puedas y Samuel verá el mejor hueco.</small>
+      <div class="cer-asis-b"><button class="mini pri" data-act="sd-abrir">Responder</button><button class="mini" data-sec="semdisp">Ver cómo va</button></div></div></div>`;
+    return '';
+  }
+  // Para Samuel: cuando ya hay respuestas y aún no hay ensayo esta semana
+  function tarjetaSemDispAdmin() {
+    if (!esAdmin()) return '';
+    const k = claveSemana(), rk = rankingSemana(k), top = rk[0];
+    if (!top || top.quien.length < 2) return '';
+    const hay = (S.data.eventos || []).some(e => diasSemana().some(d => !d.pasado && d.k === e.fecha));
+    if (hay || store.get('sdAdminVisto', '') === k) return '';
+    return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗓️ Esta semana el mejor hueco es el ${esc(nomFranja(top))}: pueden ${top.quien.length} de ${(CFG.miembros || []).length}.</p>
+      <div class="cer-asis-b"><button class="mini pri" data-act="sd-crear" data-sdk="${top.d.k}|${top.f[0]}">📅 Crear el ensayo</button><button class="mini" data-sec="semdisp">Ver todo</button><button class="mini" data-act="sd-admin-visto">Luego</button></div></div></div>`;
   }
 
   /* ---------- Sin conexión: lo que se apunta se guarda en el móvil y se envía al volver la red ---------- */
@@ -5946,6 +6065,10 @@
         if (n && !practicoHoy(S.perfil.nombre) && at > ahora) lista.push({ id: hashId('cerati-racha'), title: `🦝 ¡Tu racha de ${n} día${n > 1 ? 's' : ''} está en peligro! 🔥`, body: 'Apunta aunque sean 10 minutos de práctica antes de medianoche. Yo te espero aquí.', largeIcon: 'cerati', schedule: { at, allowWhileIdle: true }, extra: { sec: 'practica' } }); }
       // Cumpleaños (a las 10:00)
       cumples().filter(x => x.dias <= 30).forEach(x => { const at = new Date(x.fecha); at.setHours(10, 0, 0, 0); if (at > ahora) lista.push({ id: hashId('cumplehoy' + x.nombre + isoDay(x.fecha)), title: x.nombre === S.perfil.nombre ? '🦝 ¡Feliz cumpleaños! 🎂' : `🦝 ¡Hoy es el cumple de ${apodoDe(x.nombre)}! 🎂`, body: x.nombre === S.perfil.nombre ? 'Toda la banda (y un mapache) te desea un año lleno de rock 🤘' : 'Entra en la app y felicítale por WhatsApp con un toque.', largeIcon: 'cerati', schedule: { at, allowWhileIdle: true } }); });
+      // Cada lunes a las 9:30: «¿Qué días te viene bien?» (el de esta semana solo si aún no has respondido)
+      { const lun = new Date(inicioSemana()); lun.setHours(9, 30, 0, 0); const sig = new Date(lun); sig.setDate(sig.getDate() + 7);
+        const yaEsta = !!semDispDe(claveSemana())[S.perfil.nombre];
+        for (const at of [lun, sig]) if (at > ahora && !(at === lun && yaEsta)) lista.push({ id: hashId('semdisp' + isoDay(at)), title: '🦝 ¡Lunes! ¿Qué días te viene bien ensayar?', body: 'Toca las franjas que puedas esta semana y Samuel verá el mejor hueco.', largeIcon: 'cerati', schedule: { at, allowWhileIdle: true }, extra: { sec: 'semdisp' } }); }
       // Como Duo: si pasan 4 días sin abrir la app, Cerati Jr. te echa de menos (se reprograma cada vez que la abres)
       { const at = new Date(); at.setDate(at.getDate() + 4); at.setHours(19, 0, 0, 0); const [tt, bb] = avisoCerati('practica'); lista.push({ id: hashId('cerati-echa-de-menos'), title: tt, body: bb, largeIcon: 'cerati', schedule: { at, allowWhileIdle: true } }); }
       for (const c of cumples().filter(x => x.dias <= 60)) {
@@ -6033,22 +6156,32 @@
   }
   /* Gestos en la lista de canciones y para cerrar paneles */
   (function gestos() {
-    let x0 = 0, y0 = 0, fila = null, li = null, dx = 0, horiz = null, borde = false;
+    let x0 = 0, y0 = 0, fila = null, li = null, dx = 0, horiz = null, borde = false, canc = null;
     document.addEventListener('touchstart', (e) => {
       const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; dx = 0; horiz = null;
-      borde = x0 < 24 && document.getElementById('panel').classList.contains('open');
+      const abierto = document.getElementById('panel').classList.contains('open');
+      borde = x0 < 24 && abierto;
+      // Deslizar dentro de una canción = pasar a la siguiente/anterior (salvo en controles que ya usan el gesto)
+      canc = !borde && abierto && S.detalle && S.detalle.tipo === 'cancion' && !document.querySelector('#modal.open') && e.target.closest && !e.target.closest('input, textarea, select, [contenteditable], .switch, .seg, .chips-f, .can-ir, .chips, .mat-inst, .metro, .metro-pro, canvas, audio, video, .songs, .scroll-x, .pistas, .mapa') ? document.querySelector('#panel .panel-inner') : null;
       fila = e.target.closest && e.target.closest('.songs .song'); li = fila && fila.parentElement;
     }, { passive: true });
     document.addEventListener('touchmove', (e) => {
       const t = e.touches[0]; dx = t.clientX - x0; const dy = t.clientY - y0;
       if (horiz === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) horiz = Math.abs(dx) > Math.abs(dy) * 1.3;
       if (borde && horiz) { const p = document.querySelector('#panel'); p.style.transform = `translateX(${Math.max(0, dx)}px)`; p.style.transition = 'none'; return; }
+      if (canc && horiz) { canc.style.transition = 'none'; canc.style.transform = `translateX(${dx * 0.35}px)`; canc.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 500)); return; }
       if (!fila || !horiz) return;
       const lim = Math.max(-110, Math.min(110, dx));
       fila.style.transform = `translateX(${lim}px)`; fila.style.transition = 'none';
       li.classList.toggle('sw-der', dx > 0); li.classList.toggle('sw-izq', dx < 0); li.classList.toggle('sw-listo', Math.abs(dx) > 80);
     }, { passive: true });
     document.addEventListener('touchend', () => {
+      if (canc) {
+        const el = canc, d = dx, h = horiz; canc = null;
+        el.style.transition = 'transform .2s ease, opacity .2s ease'; el.style.transform = ''; el.style.opacity = '';
+        if (h && Math.abs(d) > 90) { vibrar(8); irCancion(d < 0 ? 1 : -1); }
+        return;
+      }
       if (borde) {
         const p = document.querySelector('#panel'); p.style.transition = ''; p.style.transform = '';
         if (horiz && dx > 90) { vibrar(8); cerrarDetalle(); }
@@ -6071,6 +6204,12 @@
         if (tut) abrir(tut.url); else { abrirDetalle('cancion', id); toast('Aún no hay tutorial: aquí puedes buscar uno'); }
       }
     });
+  })();
+  /* El botón del chat se esconde al bajar por una lista y vuelve al subir */
+  (function fabScroll() {
+    let ult = 0;
+    const mira = (y) => { const b = document.body; if (y > ult + 12 && y > 120) b.classList.add('fab-fuera'); else if (y < ult - 12 || y < 60) b.classList.remove('fab-fuera'); if (Math.abs(y - ult) > 12) ult = y; };
+    window.addEventListener('scroll', () => mira(window.scrollY || document.documentElement.scrollTop), { passive: true });
   })();
   /* Tirar hacia abajo para actualizar (en las pantallas principales) */
   (function tirarParaActualizar() {
@@ -6134,7 +6273,8 @@
       html += `<div class="next"><div class="kicker">Calendario</div><div class="when">Sin ensayos a la vista</div><div class="meta">Cuando Samuel añada uno aparecerá aquí.</div></div>`;
     }
 
-    html += tarjetaFiesta() || tarjetaFechaGanadora() || tarjetaProfe() || tarjetaCeratiValora() || tarjetaCeratiAsis() || tarjetaRacha();
+    // Una sola tarjeta de Cerati Jr. cada vez, de lo más urgente a lo menos
+    html += tarjetaFiesta() || tarjetaCeratiValora() || tarjetaCeratiAsis() || tarjetaSemDispAdmin() || tarjetaSemDisp() || tarjetaFechaGanadora() || tarjetaProfe() || tarjetaRacha();
     html += tarjetaConcierto();
     html += `<div class="seg can-seg" role="tablist"><button class="${S.cvista !== 'carpetas' ? 'on' : ''}" data-cvista="setlist" role="tab">🎵 Setlist</button><button class="${S.cvista === 'carpetas' ? 'on' : ''}" data-cvista="carpetas" role="tab">📁 Repertorio</button></div>`;
     if (S.cvista === 'carpetas') return html + vistaRepertorio();
@@ -6385,6 +6525,7 @@
     return `<div class="panel-inner">
       <button class="back" data-act="close">${svg('back')} Volver</button>
       <div class="detail-head">
+        ${navCancion(c)}
         <div class="num">Canción ${S.data.canciones.indexOf(c) + 1} del setlist${puedeEditar() ? ` · <button class="lnk" data-gcan="${esc(c.id)}">✎ Editar</button>` : ''}</div>
         <h1>${esc(c.titulo)}</h1>
         <div class="a">${esc(c.artista)}</div>
@@ -6392,13 +6533,14 @@
       </div>
       ${proxEns ? `<button class="fact" data-ev="${esc(proxEns.id)}">${svg('clock')}<span class="ft">Se ensaya ${esc(cuentaAtras(proxEns).toLowerCase())}<small>${esc(cap1(fmt(toDate(proxEns.fecha), { weekday: 'long', day: 'numeric', month: 'long' })))}${proxEns.inicio ? ' · ' + esc(proxEns.inicio) : ''}</small></span></button>` : ''}
 
+      ${bloqueProgreso(c)}
+      ${indiceCancion()}
       <div class="section-label"><span>Cómo la tocamos</span></div>
       <div class="notes ${c.explicacion ? '' : 'empty'}">${c.explicacion ? esc(c.explicacion) : 'Samuel todavía no ha escrito la explicación de esta canción.'}</div>
 
       ${bloquePistas(c)}
       ${bloqueMapa(c)}
       ${bloqueMisNotas(c)}
-      ${bloqueProgreso(c)}
       ${bloquePractica(c)}
       ${bloqueProfe(c)}
       ${bloqueNotasVoz('c:' + c.id, 'de esta canción')}
@@ -6682,9 +6824,19 @@
     renderPanel();
     actualizarWidget();
     // Cerati Jr. cuenta las novedades la primera vez que se entra con esta versión
+    revisarSemDisp();
     if (!novRevisado && !S.cargando && S.origen !== 'ejemplo' && store.get('novedadVista', 0) < APP_V) { novRevisado = true; setTimeout(() => { if (!document.querySelector('#modal.open') && !document.querySelector('.cand-form') && S.perfil.nombre && !S.cargando) mostrarNovedades(false); else novRevisado = false; }, 1800); }
   }
   let novRevisado = false;
+  // Cada semana (el lunes, o el primer día que se abra la app) Cerati pregunta qué días le viene bien a cada uno
+  let sdRevisado = false;
+  function revisarSemDisp() {
+    if (sdRevisado || S.cargando || S.origen === 'ejemplo' || !S.perfil.nombre || !respuestasOK() || quedanDias() < 1) return;
+    const k = claveSemana();
+    if (store.get('sdPreguntada', '') === k || semDispDe(k)[S.perfil.nombre]) return;
+    sdRevisado = true;
+    setTimeout(() => { if (document.querySelector('#modal.open') || document.querySelector('.cand-form') || store.get('novedadVista', 0) < APP_V) { sdRevisado = false; return; } abrirSemDisp(); }, 2600);
+  }
 
   /* ---------- Comprobar si a este móvil le llega todo ---------- */
   function seccionDiagnostico() {
@@ -6920,6 +7072,8 @@
         .finally(() => { S.guardando = false; render(); });
       return;
     }
+    if (d.sdf) { const B = S.sdBorr; if (!B) return; if (B.sel.has(d.sdf)) B.sel.delete(d.sdf); else B.sel.add(d.sdf); vibrar(6); pintarSemDisp(); return; }
+    if (d.ir) { const re = IR_TEXTO[d.ir]; const l = [...document.querySelectorAll('#panel .section-label')].find(x => re.test(x.textContent)); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (d.vozDel) {
       if (!confirm('¿Quitar esta nota de voz?')) return;
       enviarCol('voz', d.vozC, 'del', { k: d.vozDel }, 'Nota de voz quitada'); return;
@@ -7532,9 +7686,23 @@
       case 'fiesta-vista': store.set('fiestaVista', isoDay(new Date())); render(); break;
       case 'profe-visto': { const l = store.get('profeVisto', []); l.push(d.pv); store.set('profeVisto', l.slice(-60)); render(); break; }
       case 'wr-img': imagenWrapped().catch(err => { if (err && err.name !== 'AbortError') toast('No se pudo crear la imagen: ' + err.message); }); break;
+      case 'can-prev': irCancion(-1); break;
+      case 'can-next': irCancion(1); break;
+      case 'sd-abrir': abrirSemDisp(); break;
+      case 'sd-guardar': guardarSemDisp(false); break;
+      case 'sd-nada': guardarSemDisp(true); break;
+      case 'sd-luego': document.getElementById('modal').classList.remove('open'); S.sdBorr = null; toast('Vale, te lo dejo en Canciones para luego 🦝'); render(); break;
+      case 'sd-admin-visto': store.set('sdAdminVisto', claveSemana()); render(); break;
+      case 'sd-crear': {
+        const [dia, fr] = String(d.sdk || '').split('|'), f = FRANJAS.find(x => x[0] === fr);
+        if (!dia || !f) break;
+        document.getElementById('modal').classList.remove('open');
+        S.view = 'calendario'; store.set('view', S.view); S.detalle = null; S.pila = []; render();
+        abrirDetalle('form', { fecha: dia, inicio: f[2], fin: f[3] }); break;
+      }
       case 'nov-sig': if (S.nov && S.nov.i < S.nov.pasos.length - 1) { S.nov.i++; pintarNovedad(); } break;
       case 'nov-atras': if (S.nov && S.nov.i > 0) { S.nov.i--; pintarNovedad(); } break;
-      case 'nov-cerrar': cerrarNovedades(); if (window.ARTE) ARTE.sonido('acorde'); break;
+      case 'nov-cerrar': cerrarNovedades(); sdRevisado = false; setTimeout(revisarSemDisp, 400); if (window.ARTE) ARTE.sonido('acorde'); break;
       case 'nov-probar': { const sec = d.nsec; cerrarNovedades(); if (sec) abrirDetalle('seccion', sec); break; }
       case 'nov-ver': mostrarNovedades(true); break;
       case 'prep-add': {
