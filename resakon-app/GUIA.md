@@ -503,6 +503,21 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - Lo marcado para repasar sube al principio del plan del siguiente ensayo (**«¿Qué ensayamos hoy?»**) con más tiempo, y lo que salió bien baja un poco. Las canciones marcadas cuentan como ensayadas ese día.
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
 
+### ⭐ Coordinadores (un nivel por debajo de Samuel)
+- En **Banda → Logros y control → Control maestro → ⭐ Coordinadores**, Samuel activa el interruptor de quien quiera (tiene que haber creado ya su contraseña). Se firma con la contraseña maestra y queda en el Historial.
+- Un coordinador puede **crear, cambiar y borrar ensayos y conciertos**, **gestionar canciones (añadir, editar, quitar, ordenar) y carpetas**, crear el ensayo desde la votación de fechas o desde «¿Cuándo ensayamos?», y armar el setlist. Firma con **su propia contraseña**.
+- No puede: tocar miembros, quitar contraseñas, la caja/cuotas, cerrar sesiones, anular cambios ni dar rangos. Todo lo que hace se puede anular desde el Control maestro.
+- Para quitar el rango, el mismo interruptor. Todos tienen que tener la app actualizada (v69 o más) para ver los cambios de un coordinador.
+
+### 🔐 Contraseña para firmar: cada 15 minutos
+Samuel (y los coordinadores) solo tienen que poner la contraseña para firmar **una vez cada 15 minutos** en ese móvil, aunque cierren y abran la app. Si pones la contraseña al entrar, ya cuenta para esos 15 minutos. Además, si haces dos cambios muy seguidos, la app espera a que el primero quede apuntado antes de firmar el segundo, para que nunca se rompa la cadena de firmas.
+
+### ↕ Cambiar el orden de las canciones
+**Banda → Música → Canciones del setlist → ↕ Cambiar el orden**. Arrastra cada canción desde **≡**, usa las flechas ↑ ↓ o toca su número y escribe a qué posición va. Las que has movido se marcan y dicen dónde estaban antes. No se guarda nada hasta que pulsas **Guardar orden**: una sola firma para todo.
+
+### 🤔 «No lo sé»
+En cada ensayo hay un cuarto botón, **🤔 No lo sé**. Cuenta como «sin respuesta» en las estadísticas y sale aparte en el mensaje de WhatsApp de Cerati («Aún no lo saben»). **Dos días antes**, Cerati te vuelve a preguntar: aviso en el móvil (APK, con los botones para responder) y tarjeta en la pantalla principal. La víspera, si sigues sin saberlo, te pregunta otra vez.
+
 ### 🧠 Lo personal también se guarda en la hoja
 - Tu **tema, colores, letra, tamaño y foto de fondo** (en pequeño) se guardan también en la hoja: si entras desde otro móvil, borras datos o usas **navegación privada**, la app los recupera sola al entrar («🦝 He recuperado tu personalización»).
 - **Chat**: lo que lees en un sitio cuenta como leído en todos; y si escribes en el chat, todo lo anterior cuenta como leído.
