@@ -106,12 +106,11 @@ public class ProximoEnsayoWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.w_conc, conc);
         v.setViewVisibility(R.id.w_conc, conc.isEmpty() ? View.GONE : View.VISIBLE);
 
-        Intent abrir = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (abrir != null) {
-            abrir.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent pi = PendingIntent.getActivity(context, 0, abrir, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            v.setOnClickPendingIntent(R.id.w_raiz, pi);
-        }
+        // Directo a MainActivity: el «launch intent» apunta al icono de temporada activo y dejaría de abrir la app al cambiar de icono
+        Intent abrir = new Intent(context, MainActivity.class);
+        abrir.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(context, 0, abrir, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        v.setOnClickPendingIntent(R.id.w_raiz, pi);
         manager.updateAppWidget(id, v);
     }
 

@@ -194,7 +194,7 @@
         if (!probar(r)) { aparcadas.push(r); continue; }
         if (aparcadas.length && (r.nombre === admin || roles[r.nombre])) desaparcar();
       }
-      return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+      return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), aparcadasG: aparcadas.filter(r => r.nombre !== admin && roles[r.nombre]), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
     }
     function aplicarMiembros(base, ops) {
       const lista = base.map(m => ({ ...m }));

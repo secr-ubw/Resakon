@@ -366,7 +366,9 @@
     }
     // Firmas de Samuel que no se pueden comprobar (sin contar las que ya se repararon)
     const reparadas = new Set([...filas, ...locales0].filter(r => seg.validas.has(claveFila(r))).map(r => (leerJSON(r.detalle) || {}).rep).filter(Boolean));
-    S.firmasRotas = seg.aparcadas.filter(r => !reparadas.has(claveFila(r)));
+    const todasF = [...filas, ...locales0];
+    S.firmasRotas = sinRepetidas(seg.aparcadas, todasF, seg.validas).filter(r => !reparadas.has(claveFila(r)));
+    S.firmasRotasG = sinRepetidas(seg.aparcadasG, todasF, seg.validas);
     S.reparadas = reparadas;
     S.claves = seg.claves; S.roles = seg.roles || {}; S.anulados = seg.anulados; S.anuladoPor = seg.anuladoPor; S.cajaOps = seg.cajaOps; S.validas = seg.validas; S.cuotaCfg = seg.cuotaCfg; S.cierreGlobal = seg.cierreGlobal;
     const firmasAnuladas = new Set(filas.filter(r => seg.anulados.has(claveFila(r))).map(firmaResp));
@@ -607,7 +609,13 @@
       if (!probar(r)) { aparcadas.push(r); continue; }
       if (aparcadas.length && (r.nombre === admin || roles[r.nombre])) desaparcar();
     }
-    return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+    return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), aparcadasG: aparcadas.filter(r => r.nombre !== admin && roles[r.nombre]), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+  }
+  // Un toque doble deja dos filas con el mismo eslabón: la primera vale y la segunda sobra (no es un fallo que haya que reparar)
+  function sinRepetidas(rotas, filas, validas) {
+    if (!rotas.length) return rotas;
+    const a = (r) => (leerJSON(r.detalle) || {}).a;
+    return rotas.filter(r => { const x = a(r); return !x || !filas.some(q => q.nombre === r.nombre && q.tipo === r.tipo && Math.abs(q.t - r.t) <= 5000 && validas.has(claveFila(q)) && a(q) === x); });
   }
   // Lista de miembros = los de config.js + lo que Samuel ha añadido, cambiado o quitado
   function aplicarMiembros(base, ops) {
@@ -779,17 +787,25 @@
   const puedeCal = () => tienePerm(S.perfil.nombre, 'cal') && respuestasOK();
   const puedeCan = () => tienePerm(S.perfil.nombre, 'can') && respuestasOK();
   const puedeCaja = () => tienePerm(S.perfil.nombre, 'caja') && respuestasOK();
+  // Una firma cada vez: un toque doble en «Guardar» mandaba dos cambios con el mismo eslabón (y el segundo salía roto)
+  let firmando = false;
   async function firmaMaestra(estado, quien) {
+    if (firmando) throw new Error('cancelado');
+    firmando = true;
+    try { return await firmaMaestra0(estado, quien); } finally { firmando = false; }
+  }
+  async function firmaMaestra0(estado, quien) {
     const admin = quien || ADMIN();
     if (!estado) {
       // Cada firma es un eslabón de una cadena: si este móvil no ha visto la última firma (hecha en otro
       // móvil u ordenador), firmaría con un eslabón viejo y los demás la rechazarían. Por eso se actualiza antes.
-      if (!navigator.onLine) throw new Error('Sin conexión: los cambios firmados necesitan internet para no cruzarse con otro móvil');
       if (urlsOK() && !(S.origen === 'sheets' && S.actualizado && Date.now() - S.actualizado < 15000)) {
         toast('🔐 Comprobando la última firma…');
         const t0 = Date.now();
         while (S.cargando && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 150));
-        try { await cargar(false); } catch { /* se sigue con lo que hay */ }
+        try { await cargar(false); } catch { /* se mira justo debajo */ }
+        // Se comprueba de verdad (navigator.onLine a veces dice que no hay red cuando sí la hay)
+        if (S.origen !== 'sheets' || !(S.pestanas || []).includes('respuestas')) throw new Error('Sin conexión con la hoja: los cambios firmados necesitan internet para no cruzarse con otro móvil');
       }
     }
     if (admin !== ADMIN() && !esCoord(admin)) throw new Error('No tienes permiso para este cambio');
@@ -836,18 +852,6 @@
       await enviarRespuesta({ tipo: 'rol', ensayo: nombre, respuesta: p.length ? 'perm' : 'quitar', detalle: JSON.stringify({ p, ...f }) });
       procesarRespuestas(); delete S.permBorr[nombre];
       toast(p.length ? `🔑 Permisos de ${apodoDe(nombre)} guardados` : `${apodoDe(nombre)} ya no tiene permisos`);
-    } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
-    S.guardando = false; renderPanel(); render();
-  }
-  async function guardarRol(nombre, on) {
-    if (!esAdmin() || S.guardando) return;
-    if (!confirm(on ? `¿Hacer coordinador a ${apodoDe(nombre)}? Podrá cambiar el calendario, las canciones y las carpetas.` : `¿Quitar el rango de coordinador a ${apodoDe(nombre)}?`)) return;
-    try {
-      const f = await firmaMaestra(); S.guardando = true;
-      setSesion(ADMIN(), f.av, true);
-      await enviarRespuesta({ tipo: 'rol', ensayo: nombre, respuesta: on ? 'coord' : 'quitar', detalle: JSON.stringify(f) });
-      procesarRespuestas();
-      toast(on ? `⭐ ${apodoDe(nombre)} ya es coordinador` : `${apodoDe(nombre)} ya no es coordinador`);
     } catch (e) { if (e.message !== 'cancelado') toast(e.message); }
     S.guardando = false; renderPanel(); render();
   }
@@ -5156,8 +5160,12 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 71;
+  const APP_V = 72;
   const NOVEDADES = [
+    { v: 72, fecha: '2026-12-21', titulo: 'Revisión a fondo', items: [
+      ['🔧', 'Tocar dos veces «Guardar» ya no crea cambios repetidos, y el widget sigue abriendo la app aunque cambie el icono.', ''],
+      ['🔑', 'Si tienes permisos, el botón «＋» te enseña aparte lo que puedes gestionar.', ''],
+    ] },
     { v: 71, fecha: '2026-12-21', titulo: 'Me disfrazo según la época', items: [
       ['🎄', 'El icono de la app cambia por temporadas: Navidad, Año nuevo, Reyes, Fallas, Pascua, Sant Joan, verano, Halloween y el aniversario de la banda.', ''],
       ['🦝', 'Puedes dejarlo en automático, ponerlo siempre normal o elegir tu disfraz favorito en Yo → Apariencia.', ''],
@@ -5945,7 +5953,7 @@
     render();
   }
 
-  /* ---------- Suscribirse al calendario desde el móvil (calendario.ics que publica GitHub cada hora) ---------- */
+  /* ---------- Suscribirse al calendario desde el móvil (calendario.ics que publica GitHub varias veces al día) ---------- */
   function filaCalNativo() {
     if (!isNative) return '';
     return `<div class="row"><div class="rt">📅 Ensayos en el calendario del móvil<small>${store.get('calNativo', false) ? 'Activado: salen en el calendario «Resakon» y se actualizan al momento' : 'Crea el calendario «Resakon» en tu móvil, sin pasar por Google'}</small></div>
@@ -5964,7 +5972,7 @@
         <button class="sub-op" data-copiar-txt="${esc(u)}"><span>🔗</span><b>Copiar el enlace</b><small>Para Outlook u otros calendarios: «Añadir calendario desde URL»</small></button>
       </div>
       <div class="section-label"><span>Bueno saber</span></div>
-      <div class="aviso">⏱️ <b>Google Calendar</b> tarda en actualizar (a veces hasta un día). Si te urge un cambio, mira la app: ahí está al momento. El iPhone se actualiza cada hora.</div>
+      <div class="aviso">⏱️ <b>Google Calendar</b> tarda en actualizar (a veces hasta un día). Si te urge un cambio, mira la app: ahí está al momento. En el iPhone los cambios también pueden tardar unas horas.</div>
       <div class="aviso">📱 En <b>Android</b>, si el botón de Google no te deja añadirlo, abre <b>calendar.google.com</b> en el navegador → «Otros calendarios» → «＋» → «Desde URL» y pega el enlace. Luego en la app de Google Calendar → ☰ → activa «Resakon».</div>
       <div class="aviso">🔕 Para dejar de verlo, borra el calendario «Resakon» de tu app de calendario. La asistencia se sigue confirmando en esta app.</div>`;
   }
@@ -5994,11 +6002,11 @@
   }
   function menuAnadir() {
     const m = document.getElementById('modal');
-    const ops = opcionesAnadir(), adm = puedeEditar();
+    const ops = opcionesAnadir(), nG = ops.findIndex(o => o[0] === 'idea');
     const bloque = (arr) => `<div class="mas-grid">${arr.map(([k, e, t, d]) => `<button class="mas-op" data-mas="${k}"><span class="mas-e">${e}</span><b>${esc(t)}</b><small>${esc(d)}</small></button>`).join('')}</div>`;
     m.innerHTML = `<div class="modal-in">
       <div class="eq-head"><b style="text-transform:none;font-size:22px">¿Qué quieres añadir?</b><button class="mini" data-act="cerrar-modal">✕</button></div>
-      ${adm ? `<div class="section-label"><span>Solo tú (${esc(ADMIN())})</span></div>${bloque(ops.slice(0, 6))}<div class="section-label"><span>Para todos</span></div>${bloque(ops.slice(6))}` : bloque(ops)}
+      ${nG > 0 ? `<div class="section-label"><span>${esAdmin() ? `Solo tú (${esc(ADMIN())})` : '🔑 Con tus permisos'}</span></div>${bloque(ops.slice(0, nG))}<div class="section-label"><span>Para todos</span></div>${bloque(ops.slice(nG))}` : bloque(ops)}
     </div>`;
     m.classList.add('open');
     vibrar(8);
@@ -7208,6 +7216,7 @@
       ...(ign.length ? [linea(false, `${ign.length} fila${ign.length > 1 ? 's' : ''} de la pestaña Ensayos sin fecha que se entienda`, ign.slice(0, 5).map(x => `Fila ${x.fila}: «${esc(x.fecha || 'vacía')}»${x.tipo ? ' · ' + esc(x.tipo) : ''}`).join('<br>') + '<br>Escribe la fecha como 16/12/2026.')] : []),
       linea(!rotas.length, rotas.length ? `${rotas.length} cambio${rotas.length > 1 ? 's' : ''} de ${esc(ADMIN())} que este móvil no puede comprobar` : `Los cambios firmados de ${esc(ADMIN())} se leen bien`, rotas.length ? rotas.slice(0, 4).map(r => esc(describir(r))).join('<br>') : ''),
       ...(esAdmin() ? [linea(!rotasHoja.length, rotasHoja.length ? `En los móviles de los demás fallan ${rotasHoja.length} cambio${rotasHoja.length > 1 ? 's' : ''} tuyo${rotasHoja.length > 1 ? 's' : ''}` : 'Los demás móviles ven todos tus cambios firmados', rotasHoja.length ? 'Más abajo puedes volver a firmarlos en orden con tu contraseña maestra.' : '')] : []),
+      ...(() => { const g = (S.firmasRotasG || []).filter(r => esAdmin() || r.nombre === S.perfil.nombre); return g.length ? [linea(false, `${g.length} cambio${g.length > 1 ? 's' : ''} con permiso que los demás no ven`, g.slice(0, 5).map(r => `${esc(apodoDe(r.nombre))}: ${esc(describir(r))}`).join('<br>') + '<br>Suele pasar al firmar desde dos móviles a la vez. Quien lo hizo tiene que repetirlo.')] : []; })(),
       linea(!pend.length, pend.length ? `${pend.length} cosa${pend.length > 1 ? 's' : ''} tuya${pend.length > 1 ? 's' : ''} sin llegar a la hoja` : 'Todo lo que has enviado ha llegado a la hoja', pend.length ? 'Se reenvían solas al actualizar con conexión.' : ''),
       ...(() => { const c = store.get('misRespuestas', []).filter(l => l.cola); return c.length ? [linea(false, `${c.length} cambio${c.length > 1 ? 's' : ''} guardado${c.length > 1 ? 's' : ''} en este móvil sin poder enviar`, `${c.map(l => l.tipo + (l.ensayo ? ' ' + l.ensayo : '') + (l.respuesta ? ' → ' + l.respuesta : '')).slice(0, 6).map(esc).join(' · ')}. Intentos: ${Math.max(...c.map(l => l.intentos || 1))}.${c[0].err ? ' Error: ' + esc(c[0].err) : ''} ${navigator.onLine ? 'El móvil dice que hay conexión.' : 'El móvil dice que NO hay conexión.'}`)] : []; })(),
       ...(isNative && S.miBuild ? [linea(true, `Versión de la app: ${esc(String(S.miBuild))}`, '')] : [])
@@ -7224,7 +7233,7 @@
   // Lo que ven los demás móviles: solo lo que ya está en la hoja
   function firmasRotasHoja() {
     if (S.origen !== 'sheets') return [];
-    try { return procesarSeguridad([...(S.filasHist || [])].sort((a, b) => a.t - b.t)).aparcadas.filter(r => !(S.reparadas || new Set()).has(claveFila(r))); } catch { return []; }
+    try { const fs = [...(S.filasHist || [])].sort((a, b) => a.t - b.t), sg = procesarSeguridad(fs); return sinRepetidas(sg.aparcadas, fs, sg.validas).filter(r => !(S.reparadas || new Set()).has(claveFila(r))); } catch { return []; }
   }
   // Vuelve a firmar, en orden, los cambios de Samuel que los demás móviles no pueden comprobar
   async function repararFirmas() {
@@ -7426,7 +7435,6 @@
     if (d.ir) { const re = IR_TEXTO[d.ir]; const l = [...document.querySelectorAll('#panel .section-label')].find(x => re.test(x.textContent)); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (d.fondoapp) { ponerFondoApp(d.fondoapp); return; }
     if (d.iconoapp) { S.iconoApp = d.iconoapp === 'auto' || iconoValido(d.iconoapp) ? d.iconoapp : 'auto'; store.set('iconoApp', S.iconoApp); aplicarIcono(); aparienciaCambiada(); renderPanel(); toast(S.iconoApp === 'auto' ? `🦝 Icono automático (ahora: ${nombreIcono(temporadaDe())})` : `🦝 Icono: ${nombreIcono(S.iconoApp)}${isNative ? ' · cambia al salir de la app' : ''}`); return; }
-    if (d.rol) { guardarRol(d.rol, !esCoord(d.rol)); return; }
     if (d.permt) { const [n, k] = d.permt.split('|'); const B = S.permBorr = S.permBorr || {}; const l = (B[n] || permisosDe(n)).slice(); const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); B[n] = l; renderPanel(); return; }
     if (d.permx) { delete (S.permBorr || {})[d.permx]; renderPanel(); return; }
     if (d.permg) { guardarPermisos(d.permg); return; }
