@@ -531,6 +531,12 @@ Samuel (y los coordinadores) solo tienen que poner la contraseña para firmar **
 ### ↕ Cambiar el orden de las canciones
 **Banda → Música → Canciones del setlist → ↕ Cambiar el orden**. Arrastra cada canción desde **≡**, usa las flechas ↑ ↓ o toca su número y escribe a qué posición va. Las que has movido se marcan y dicen dónde estaban antes. No se guarda nada hasta que pulsas **Guardar orden**: una sola firma para todo.
 
+### ✅ Cerati no pregunta dos veces lo mismo
+- Si Samuel cambia la **hora** de un ensayo (2 horas o menos, el mismo día), las respuestas de todos se conservan. Si cambia de **día** o más de 2 horas, Cerati vuelve a preguntar. El plan, el material y los comentarios se conservan siempre.
+- Al contestar sale «✓ Guardado» y, si falta otro ensayo, dice que es otro distinto (1 de 3).
+- **Mañana me preguntas** esconde la pregunta hasta el día siguiente. Si has puesto «No lo sé», pregunta como mucho una vez al día.
+- En una pestaña privada del navegador, una respuesta recién enviada puede tardar unos minutos en verse al volver a entrar.
+
 ### 🤔 «No lo sé»
 En cada ensayo hay un cuarto botón, **🤔 No lo sé**. Cuenta como «sin respuesta» en las estadísticas y sale aparte en el mensaje de WhatsApp de Cerati («Aún no lo saben»). **Dos días antes**, Cerati te vuelve a preguntar: aviso en el móvil (APK, con los botones para responder) y tarjeta en la pantalla principal. La víspera, si sigues sin saberlo, te pregunta otra vez.
 
