@@ -114,7 +114,7 @@
       };
     })();
     function procesarSeguridad(todas) {
-      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], evOps = [], miembrosOps = [], cancionOps = [], validas = new Set();
+      const claves = {}, anulados = new Set(), anuladoPor = {}, cajaOps = [], tablonOps = [], evOps = [], miembrosOps = [], cancionOps = [], validas = new Set();
       const ok = (r) => validas.add(claveFila(r));
       let cuotaCfg = null, cierreGlobal = 0;
       const admin = ADMIN(), roles = {};
@@ -126,7 +126,7 @@
         claves[admin] = { n: adm.n + 1, v: d.av, t: adm.t }; return true;
       };
       // Coordinadores: Samuel les da el rango (firmado) y ellos firman con SU contraseña, en su propia cadena
-      // Permisos: cal = calendario, can = canciones y carpetas, caja = caja y cuotas
+      // Permisos: cal = calendario, can = canciones y carpetas, caja = caja y cuotas, tab = tablón
       const esGestor = (n, perm) => n === admin || (!!roles[n] && roles[n].includes(perm));
       const firmaDe = (n, d) => {
         if (n === admin) return firmaAdmin(d);
@@ -157,7 +157,7 @@
           const d = leerJSON(r.detalle);
           if (r.ensayo && r.ensayo !== admin && firmaAdmin(d)) {
             ok(r);
-            const p = r.respuesta === 'coord' ? ['cal', 'can'] : r.respuesta === 'perm' && Array.isArray(d.p) ? d.p.filter(x => ['cal', 'can', 'caja'].includes(x)) : [];
+            const p = r.respuesta === 'coord' ? ['cal', 'can'] : r.respuesta === 'perm' && Array.isArray(d.p) ? d.p.filter(x => ['cal', 'can', 'caja', 'tab'].includes(x)) : [];
             if (p.length) roles[r.ensayo] = [...new Set(p)]; else delete roles[r.ensayo];
           }
         } else if (r.tipo === 'evento' && esGestor(r.nombre, 'cal')) {
@@ -172,6 +172,9 @@
         } else if (r.tipo === 'caja' && esGestor(r.nombre, 'caja')) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cajaOps.push({ id: r.ensayo, op: r.respuesta || 'add', m: d.m || {}, t: r.t, k: claveFila(r) });
+        } else if (r.tipo === 'tablon' && esGestor(r.nombre, 'tab')) {
+          const d = leerJSON(r.detalle);
+          if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) tablonOps.push({ id: r.ensayo, op: r.respuesta || 'add', av: d.aviso || {}, quien: r.nombre, t: r.t, k: claveFila(r) });
         } else if (r.tipo === 'anular' && r.nombre === admin) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaAdmin(d)) {
@@ -194,7 +197,7 @@
         if (!probar(r)) { aparcadas.push(r); continue; }
         if (aparcadas.length && (r.nombre === admin || roles[r.nombre])) desaparcar();
       }
-      return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), aparcadasG: aparcadas.filter(r => r.nombre !== admin && roles[r.nombre]), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
+      return { roles, aparcadas: aparcadas.filter(r => r.nombre === admin), aparcadasG: aparcadas.filter(r => r.nombre !== admin && roles[r.nombre]), claves, anulados, anuladoPor, validas, cuotaCfg, cierreGlobal, evOps: evOps.filter(o => !anulados.has(o.k)), cajaOps: cajaOps.filter(o => !anulados.has(o.k)), tablonOps: tablonOps.filter(o => !anulados.has(o.k)), miembrosOps: miembrosOps.filter(o => !anulados.has(o.k)), cancionOps: cancionOps.filter(o => !anulados.has(o.k)) };
     }
     function aplicarMiembros(base, ops) {
       const lista = base.map(m => ({ ...m }));
