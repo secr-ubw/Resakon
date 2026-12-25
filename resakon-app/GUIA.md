@@ -302,7 +302,11 @@ Página de la banda para salas, festivales y redes:
 - Bio, miembros, próximos conciertos (sin ensayos) y redes.
 
 ### 📌 Tablón
-Todos los avisos de Samuel. Los fijados salen en azul y arriba del todo en Canciones.
+Los avisos de la banda. Los fijados salen en azul y arriba del todo en Canciones.
+- **Poner un aviso:** Banda → Tablón → «📌 Poner un aviso» (o con el botón ＋). Se puede fijar arriba y ponerle una fecha para que se quite solo.
+- **Cambiar, fijar o borrar:** con los botones de cada aviso; también sirve para los que se escribieron en la hoja. Se firma con contraseña y queda en el Historial.
+- Lo puede hacer Samuel y quien tenga el permiso **📌 Tablón**. Los caducados solo los ven ellos, por si quieren volver a usarlos.
+- Hace falta la v73 o posterior en todos los móviles.
 
 ---
 
@@ -379,7 +383,7 @@ Casi todo se cambia en la **hoja de Google «Resakon»**. Los cambios llegan a t
 | Poner la letra con acordes | **Canciones**, columna `letra` (acordes en su línea o entre corchetes: `[Am]`) |
 | Añadir tutoriales, pistas aisladas, acordes | Pestaña **Recursos** (cancion, instrumento, tipo, titulo, enlace) |
 | Añadir, cambiar o quitar ensayos y conciertos | Pestaña **Ensayos** (fecha DD/MM/AAAA, inicio, fin, tipo, lugar, canciones con `;`, notas, `minutos`, `tareas`) |
-| Poner un aviso | Pestaña **Avisos** (fijado = sí para que salga arriba) |
+| Poner un aviso | Desde la app: Banda → Tablón (o en la pestaña **Avisos** de la hoja) |
 | Apuntar dinero | Pestaña **Caja** (positivo = entra, negativo = gasto) |
 | Proponer canciones para votar | Pestaña **Propuestas** |
 | Añadir fotos o vídeos a la galería | Pestaña **Galeria** |
@@ -504,7 +508,7 @@ Dentro de cada ensayo: **📅 Añadir a Google Calendar** (en Android abre Calen
 - El acta del ensayo sigue existiendo, para quien quiera escribirla a mano.
 
 ### 🔑 Permisos (Samuel elige quién puede qué)
-- En **Banda → Logros y control → 🔑 Permisos** (o desde Control maestro), Samuel ve a cada miembro con tres botones: **📅 Calendario**, **🎵 Canciones y carpetas** y **💶 Caja y cuotas**. Marca los que quiera y pulsa **Guardar**: se firma con la contraseña maestra y queda en el Historial. Para quitarlos, se desmarcan y se guarda.
+- En **Banda → Logros y control → 🔑 Permisos** (o desde Control maestro), Samuel ve a cada miembro con cuatro botones: **📅 Calendario**, **🎵 Canciones y carpetas**, **💶 Caja y cuotas** y **📌 Tablón**. Marca los que quiera y pulsa **Guardar**: se firma con la contraseña maestra y queda en el Historial. Para quitarlos, se desmarcan y se guarda.
 - 📅 Calendario: crear, cambiar y borrar ensayos y conciertos, crear el ensayo desde la votación de fechas o «¿Cuándo ensayamos?».
 - 🎵 Canciones y carpetas: añadir, editar, quitar y ordenar canciones, carpetas y armar el setlist.
 - 💶 Caja y cuotas: apuntar entradas y gastos, marcar compras y confirmar cuotas pagadas (configurar el importe de la cuota sigue siendo solo de Samuel).

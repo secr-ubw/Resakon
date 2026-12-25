@@ -2163,3 +2163,12 @@ body:has(.gcan-it.arrastrando) { user-select: none; -webkit-user-select: none; }
 .ico-it b { font-size: 13px; line-height: 1.15; }
 .ico-it small { font-size: 11px; color: var(--muted); line-height: 1.2; }
 .ico-it.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-2)); }
+/* Tablón editable */
+.tab-av { white-space: pre-line; }
+.tab-av a { color: inherit; text-decoration: underline; }
+.tab-bot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tab-bot .mini { background: var(--bg-2); color: var(--text, inherit); }
+.tab-cad .aviso { opacity: .65; }
+.tab-chk { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; font-size: 15px; cursor: pointer; }
+.tab-chk input { width: 22px; height: 22px; accent-color: var(--accent); }
+.tab-chk small { display: block; color: var(--muted); font-size: 12px; }
