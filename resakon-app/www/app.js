@@ -377,8 +377,11 @@
     const filasVivas = filas.filter(r => !seg.anulados.has(claveFila(r)));
     const asis = {}, equipo = {}, progreso = {}, votos = {}, fotos = {}, setlists = {}, tareas = {}, encuestas = {}, disp = {}, cumples = {}, igs = {}, planes = {}, actas = {}, entradas = {}, objetivos = {}, prep = {}, viaje = {}, valora = {}, voz = {}, profe = {}, semdisp = {}, aparR = {}, fondoR = {}, chatLeidoR = {}, vistoR = {};
     procesarColecciones([...filasVivas, ...locales].sort((a, b) => a.t - b.t));
-    for (const r of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
-      if (!r.nombre) continue;
+    const vivas = new Set((S.data.eventos || []).map(claveEv));
+    for (const r0 of [...filasVivas, ...locales].sort((a, b) => a.t - b.t)) {
+      if (!r0.nombre) continue;
+      let r = r0;
+      if (S.mudanzas && S.mudanzas.length && r0.ensayo && TIPOS_DE_ENSAYO.has(r0.tipo)) { const k = mudarClave(r0.ensayo, r0.t, r0.tipo, vivas); if (k !== r0.ensayo) r = { ...r0, ensayo: k }; }
       if (r.tipo === 'asistencia' && r.ensayo) (asis[r.ensayo] = asis[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'progreso' && r.ensayo) (progreso[r.ensayo] = progreso[r.ensayo] || {})[r.nombre] = r;
       if (r.tipo === 'voto' && r.ensayo) (votos[r.ensayo] = votos[r.ensayo] || {})[r.nombre] = r;
@@ -577,7 +580,7 @@
         }
       } else if (r.tipo === 'evento' && esGestor(r.nombre, 'cal')) {
         const d = leerJSON(r.detalle);
-        if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+        if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, t: r.t, k: claveFila(r) });
       } else if (r.tipo === 'cancionapp' && esGestor(r.nombre, 'can')) {
         const d = leerJSON(r.detalle);
         if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
@@ -1726,7 +1729,8 @@
 
   /* ---------- Comentarios en canciones y ensayos ---------- */
   function bloqueComentarios(sobre) {
-    const lista = (S.comentarios || []).filter(x => x.sobre === sobre);
+    const vivas = new Set((S.data.eventos || []).map(claveEv));
+    const lista = (S.comentarios || []).filter(x => x.sobre === sobre || ((S.mudanzas || []).length && sobre.startsWith('e:') && String(x.sobre).startsWith('e:') && 'e:' + mudarClave(x.sobre.slice(2), x.t || 0, 'coment', vivas) === sobre));
     const yo = S.perfil.nombre;
     const hace = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }); };
     return `<div class="section-label"><span>Comentarios</span><span>${lista.length || ''}</span></div>
@@ -4763,7 +4767,25 @@
   }
 
   /* ---------------- Edición del calendario (solo Samuel, firmado con su contraseña maestra) ---------------- */
+  /* Lo que se apunta de un ensayo (asistencia, plan, material…) va por «fecha hora». Si luego se le cambia la hora o el día,
+     estas mudanzas llevan lo ya apuntado a la fecha nueva, para no volver a preguntar a quien ya contestó. */
+  const claveOp = (ev) => `${parseFecha(ev.fecha) || ''} ${parseHora(ev.inicio || ev.hora || ev.hora_inicio) || ''}`.trim();
+  const minutosDe = (k) => { const m = String(k).match(/ (\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+  function mudarClave(k, t, tipo, vivas) {
+    for (const m of S.mudanzas || []) {
+      if (m.de !== k || (t > m.t && vivas.has(k))) continue;
+      // La asistencia solo se conserva si es el mismo día y cambia 2 horas o menos; si no, hay que volver a preguntar
+      if (tipo === 'asistencia' || tipo === 'viaje') {
+        const a = minutosDe(m.de), b = minutosDe(m.a);
+        if (m.de.slice(0, 10) !== m.a.slice(0, 10) || a === null || b === null || Math.abs(a - b) > 120) return k;
+      }
+      k = m.a;
+    }
+    return k;
+  }
+  const TIPOS_DE_ENSAYO = new Set(['asistencia', 'viaje', 'setlist', 'plan', 'objetivo', 'acta', 'entradas', 'tarea', 'prep', 'valora', 'voz', 'profe']);
   function aplicarEventosApp(ops, opsC = []) {
+    S.mudanzas = [];
     if (!S.raw) return;
     const base = S.raw.eventos || [];
     if (!ops.length && !opsC.length && !S.eventosAppAplicados) return;
@@ -4771,8 +4793,9 @@
     base.forEach(r => { const f = parseFecha(r.fecha); if (!f) return; const id = `h:${f} ${parseHora(r.inicio || r.hora || r.hora_inicio) || ''}`.trim(); mapa.set(id, { ...r, _id: id }); });
     ops.forEach(o => {
       if (o.op === 'del') { mapa.delete(o.id); return; }
-      const prev = mapa.get(o.id) || {};
-      mapa.set(o.id, { ...prev, ...o.ev, _id: o.id });
+      const prev = mapa.get(o.id) || {}, nuevo = { ...prev, ...o.ev, _id: o.id };
+      if (mapa.has(o.id)) { const de = claveOp(prev), a = claveOp(nuevo); if (de && a && de !== a) S.mudanzas.push({ de, a, t: o.t || 0 }); }
+      mapa.set(o.id, nuevo);
     });
     S.eventosAppAplicados = ops.length > 0 || opsC.length > 0;
     S.data = normalizar({ ...S.raw, eventos: [...mapa.values()], canciones: aplicarCancionesApp(S.raw.canciones || [], opsC) });
@@ -5239,8 +5262,12 @@
   }
 
   /* ---------- Cerati Jr. 🦝 explica las novedades de cada versión (como Duo en Duolingo) ---------- */
-  const APP_V = 73;
+  const APP_V = 74;
   const NOVEDADES = [
+    { v: 74, fecha: '2026-12-25', titulo: 'Ya no pregunto lo mismo', items: [
+      ['✅', 'Si cambia la hora de un ensayo, tu respuesta se conserva (solo te vuelvo a preguntar si cambia de día o más de 2 horas).', ''],
+      ['🦝', 'Al contestar te digo que está guardado y si lo siguiente es otro ensayo. Y puedes decirme «Mañana me preguntas».', ''],
+    ] },
     { v: 73, fecha: '2026-12-25', titulo: 'El tablón, desde la app', items: [
       ['📌', 'Los avisos del tablón se ponen, cambian, fijan y borran desde la app, y pueden quitarse solos el día que digas.', 'avisos'],
       ['🔑', 'Samuel puede darte también el permiso «Tablón» para que pongas avisos tú.', ''],
@@ -5348,18 +5375,23 @@
 
   /* ---------- Cerati Jr. te pregunta si vas (en la pantalla principal) ---------- */
   function tarjetaCeratiAsis() {
-    if (!respuestasOK() || !S.perfil.nombre) return '';
+    if (!respuestasOK() || !S.perfil.nombre || (S.cargando && S.origen !== 'sheets')) return '';   // sin los datos de hoy podría preguntar algo ya contestado
+    const luego = store.get('asisLuego', {});
     const hoy = isoDay(new Date()), lim = new Date(); lim.setDate(lim.getDate() + 4);
-    const e = (S.data.eventos || []).filter(x => x.fecha >= hoy && x.fecha <= isoDay(lim) && toDate(x.fecha, x.inicio || '23:59') > new Date())
-      .find(x => { const r = (((S.asis || {})[claveEv(x)] || {})[S.perfil.nombre]); return !r || (r.respuesta === 'nose' && diasHasta(x) <= 2); });
-    if (!e) return '';
+    const faltan = (S.data.eventos || []).filter(x => x.fecha >= hoy && x.fecha <= isoDay(lim) && toDate(x.fecha, x.inicio || '23:59') > new Date())
+      .filter(x => { if (luego[claveEv(x)] === hoy) return false;
+        const r = (((S.asis || {})[claveEv(x)] || {})[S.perfil.nombre]);
+        return !r || (r.respuesta === 'nose' && diasHasta(x) <= 2 && isoDay(new Date(r.t)) < hoy); });   // «No lo sé»: como mucho una vez al día
+    const e = faltan[0], ult = S.asisUlt && Date.now() - S.asisUlt.t < 60000 ? S.asisUlt : null;
+    const guardado = ult ? `<p class="asis-ok">✓ Guardado: ${esc(ult.dia)} → ${esc(ult.txt)}</p>` : '';
+    if (!e) return ult ? `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c">${guardado}<small>No me falta nada más tuyo. ¡Gracias! 🦝</small></div></div>` : '';
     const nose = ((((S.asis || {})[claveEv(e)] || {})[S.perfil.nombre]) || {}).respuesta === 'nose';
     const dia = diasHasta(e) === 0 ? 'hoy' : diasHasta(e) === 1 ? 'mañana' : 'el ' + fmt(toDate(e.fecha), { weekday: 'long' });
     const que = e.tipo === 'concierto' ? 'al concierto' : 'al ensayo';
     const frases = [`¿Vienes ${que} de ${dia}? Aún no me lo has dicho 👀`, `Oye, ${apodoDe(S.perfil.nombre)}: ${dia} hay ${e.tipo === 'concierto' ? 'concierto' : 'ensayo'}. ¿Te apunto?`, `Me falta tu respuesta para ${dia}. Sin presión… bueno, un poco 🦝`];
     const f = nose ? `Pusiste «No lo sé» para ${que.replace('al ', 'el ')} de ${dia}. ¿Ya lo sabes? 🤔` : frases[(e.fecha.charCodeAt(9) + S.perfil.nombre.length) % frases.length];
-    return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>${esc(f)}</p><small>${esc(cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'short' })))}${e.inicio ? ' · ' + esc(e.inicio) : ''}${e.lugar ? ' · ' + esc(e.lugar) : ''}</small>
-      <div class="cer-asis-b">${Object.entries(ESTADOS).map(([k, v]) => `<button class="mini ${k === 'si' ? 'pri' : ''}" data-rsvp="${k}" data-rsvp-ev="${esc(e.id)}">${v.icon} ${v.label}</button>`).join('')}</div></div></div>`;
+    return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c">${guardado}<p>${ult ? `Ahora otro distinto: ${esc(dia)}. ¿Vienes?` : esc(f)}${faltan.length > 1 ? ` <span class="asis-n">1 de ${faltan.length}</span>` : ''}</p><small>${esc(cap1(fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'short' })))}${e.inicio ? ' · ' + esc(e.inicio) : ''}${e.lugar ? ' · ' + esc(e.lugar) : ''}</small>
+      <div class="cer-asis-b">${Object.entries(ESTADOS).map(([k, v]) => `<button class="mini ${k === 'si' ? 'pri' : ''}" data-rsvp="${k}" data-rsvp-ev="${esc(e.id)}">${v.icon} ${v.label}</button>`).join('')}<button class="mini" data-act="asis-luego" data-vev="${esc(e.id)}">Mañana me preguntas</button></div></div></div>`;
   }
 
   /* ---------- Textos de los avisos del móvil, con la voz de Cerati Jr. ---------- */
@@ -5789,7 +5821,7 @@
       ${sin.length ? `<p class="hint">⏳ Sin responder: ${sin.map(n => esc(apodoDe(n))).join(', ')}</p>` : ''}`;
   }
   function tarjetaSemDisp() {
-    const yo = S.perfil.nombre; if (!yo || !respuestasOK() || quedanDias() < 1) return '';
+    const yo = S.perfil.nombre; if (!yo || !respuestasOK() || quedanDias() < 1 || (S.cargando && S.origen !== 'sheets')) return '';
     const k = claveSemana(), v = semDispDe(k);
     if (!v[yo]) return `<div class="cer-asis">${ceratiImg('cer-asis-av')}<div class="cer-asis-c"><p>🗓️ ¿Qué días te viene bien ensayar esta semana?</p><small>Toca las franjas que puedas y Samuel verá el mejor hueco.</small>
       <div class="cer-asis-b"><button class="mini pri" data-act="sd-abrir">Responder</button><button class="mini" data-sec="semdisp">Ver cómo va</button></div></div></div>`;
@@ -7752,7 +7784,7 @@
       const nota = d.rsvpEv ? ((((S.asis || {})[claveEv(e)] || {})[S.perfil.nombre] || {}).detalle || '') : (document.getElementById('rsvp-nota')?.value || '').trim();
       S.guardando = true;
       enviarRespuesta({ tipo: 'asistencia', ensayo: claveEv(e), respuesta: d.rsvp, detalle: nota })
-        .then(() => { S.rsvpBorrador = null; toast(d.rsvp === 'nose' ? '🤔 Apuntado: aún no lo sabes. Cerati te lo recuerda 2 días antes' : d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'); if (d.rsvp !== 'no' && window.ARTE) ARTE.sonido(d.rsvp === 'si' ? 'acorde' : 'nota'); })
+        .then(() => { S.rsvpBorrador = null; S.asisUlt = { t: Date.now(), dia: fmt(toDate(e.fecha), { weekday: 'long', day: 'numeric', month: 'short' }), txt: (ESTADOS[d.rsvp] || {}).label || '' }; toast(d.rsvp === 'nose' ? '🤔 Apuntado: aún no lo sabes. Cerati te lo recuerda cuando falte poco' : d.rsvp === 'no' ? 'Apuntado: no puedes ir' : d.rsvp === 'tarde' ? 'Apuntado: llegas tarde' : '¡Apuntado! Vas al ensayo'); if (d.rsvp !== 'no' && window.ARTE) ARTE.sonido(d.rsvp === 'si' ? 'acorde' : 'nota'); })
         .catch(err => toast('No se pudo enviar: ' + err.message))
         .finally(() => { S.guardando = false; render(); });
       return;
@@ -8096,6 +8128,7 @@
           .catch(err => toast(err.message === 'PIN incorrecto' ? 'PIN incorrecto' : 'No se pudo comprobar: ' + err.message));
         break;
       }
+      case 'asis-luego': { const e = evento(d.vev); if (e) { const hoy = isoDay(new Date()), l = Object.fromEntries(Object.entries(store.get('asisLuego', {})).filter(x => x[1] === hoy)); l[claveEv(e)] = hoy; store.set('asisLuego', l); S.asisUlt = null; toast('Vale, mañana te pregunto 🦝'); render(); } break; }
       case 'valora-saltar': { const e = evento(d.vev); if (e) { const l = store.get('valoraSaltada', []); l.push(claveEv(e)); store.set('valoraSaltada', l.slice(-30)); toast('Vale, ya me lo contarás 🦝'); render(); } break; }
       case 'valora-enviar': {
         const B = S.valoraBorr, e = evento(d.vev); if (!B || !e || S.guardando) break;

@@ -162,7 +162,7 @@
           }
         } else if (r.tipo === 'evento' && esGestor(r.nombre, 'cal')) {
           const d = leerJSON(r.detalle);
-          if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, k: claveFila(r) });
+          if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) evOps.push({ id: r.ensayo, op: r.respuesta || 'add', ev: d.ev || {}, t: r.t, k: claveFila(r) });
         } else if (r.tipo === 'cancionapp' && esGestor(r.nombre, 'can')) {
           const d = leerJSON(r.detalle);
           if (r.ensayo && firmaDe(r.nombre, d) && ok(r)) cancionOps.push({ id: r.ensayo, op: r.respuesta || 'add', c: d.c || {}, ids: d.ids, carpeta: d.carpeta, t: r.t, k: claveFila(r) });
